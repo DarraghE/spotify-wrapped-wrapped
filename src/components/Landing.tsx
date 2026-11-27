@@ -15,6 +15,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
   const [link, setLink] = useState("");
   const [artists, setArtists] = useState<string[]>(initial?.artists ?? []);
   const [tracks, setTracks] = useState<string[]>(initial?.tracks ?? []);
+  const [vibe, setVibe] = useState(initial?.vibe ?? "");
   const [name, setName] = useState(initial?.recipientName ?? "");
   const [budget, setBudget] = useState(initial?.budget ? String(initial.budget) : "");
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? "GBP");
@@ -27,11 +28,11 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
   const linkLooksWrong = link.trim().length > 8 && !spotify;
 
   const submit = () => {
-    if (!artists.length) {
+    if (!artists.length && !tracks.length && !vibe.trim()) {
       setError(
         spotify
-          ? "Add a few artists you can see in their playlist, then wrap it."
-          : "Paste their playlist and add a few artists, or pick an example below.",
+          ? "Add a few artists or songs you can see in their playlist, or describe the vibe, then wrap it."
+          : "Add an artist or a song, describe their taste, or pick an example below.",
       );
       return;
     }
@@ -39,6 +40,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
     onWrap({
       artists,
       tracks,
+      vibe: vibe.trim() || undefined,
       recipientName: name.trim() || undefined,
       budget: Number.isFinite(b) && b > 0 ? b : undefined,
       currency,
@@ -51,6 +53,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
     setActiveExample(id);
     setArtists(ex.artists);
     setTracks(ex.tracks);
+    setVibe("");
     setName(ex.recipientName);
     setBudget(String(ex.budget));
     setCurrency(ex.currency);
@@ -130,7 +133,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
             />
           </label>
           {linkLooksWrong && (
-            <p className="mt-2 text-sm text-orange">That doesn&apos;t look like an open.spotify.com link, but you can still add artists below.</p>
+            <p className="mt-2 text-sm text-orange">That doesn&apos;t look like an open.spotify.com link, but you can still add artists, songs or a vibe below.</p>
           )}
 
           <AnimatePresence>
@@ -156,7 +159,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
                     <p className="mt-3 text-sm leading-relaxed">
                       That&apos;s Spotify&apos;s official player. We deliberately don&apos;t pull the tracklist: Spotify&apos;s developer
                       policy forbids feeding Spotify content into AI models, and its API now only shares playlists the signed-in user
-                      owns. So scroll it, then type in the artists that jump out at you. That&apos;s all we need.
+                      owns. So scroll it, then type in the artists or songs that jump out at you, or just describe the vibe. That&apos;s all we need.
                     </p>
                   </div>
                 </div>
@@ -166,7 +169,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
 
           <div className="mt-7">
             <span className="font-mono text-xs uppercase tracking-[0.2em] text-white/70">
-              02 · {spotify ? "Who’s on it?" : "Or just tell us who they listen to"}
+              02 · {spotify ? "What’s on it?" : "Or just tell us what they listen to"}
             </span>
             <div className="mt-2">
               <TasteInput
@@ -178,9 +181,25 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
                   setError(null);
                   setActiveExample(null);
                 }}
-                placeholder="Type an artist and press Enter, or paste “Artist - Song” lines"
+                placeholder="Type an artist, “Artist - Song”, or a “song in quotes”, then press Enter"
               />
             </div>
+            <label className="mt-4 block">
+              <span className="font-mono text-xs uppercase tracking-[0.2em] text-white/70">
+                Don&apos;t know the artists? Describe the vibe (optional)
+              </span>
+              <input
+                value={vibe}
+                onChange={(e) => {
+                  setVibe(e.target.value);
+                  setError(null);
+                  setActiveExample(null);
+                }}
+                maxLength={300}
+                placeholder="e.g. 90s shoegaze, rainy-day jazz, sad girl indie"
+                className="mt-2 w-full rounded-2xl border-2 border-white/15 bg-black/30 px-4 py-3 text-lg focus:border-lime focus:outline-none"
+              />
+            </label>
           </div>
 
           <div className="mt-7 grid gap-5 md:grid-cols-[1fr_1fr_1.6fr]">

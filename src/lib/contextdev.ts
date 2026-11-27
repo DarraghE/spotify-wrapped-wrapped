@@ -139,17 +139,29 @@ type ResearchJson = {
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((s) => s.trim()) : [];
 
-export async function researchMusic(artists: string[], tracks: string[], meter: CallMeter): Promise<MusicalUniverse> {
+export async function researchMusic(
+  artists: string[],
+  tracks: string[],
+  vibe: string | undefined,
+  meter: CallMeter,
+): Promise<MusicalUniverse> {
   const focus = artists.slice(0, 8);
   const trackLine = tracks.length ? ` Songs they love include: ${tracks.slice(0, 10).join("; ")}.` : "";
+  const vibeLine = vibe ? ` Their taste in their own words: ${vibe}.` : "";
+  // Without artist names, ask for the artists behind the songs, or the most
+  // representative artists of the described taste, and research those.
+  const subject = focus.length
+    ? `Research the music of these artists: ${focus.join(", ")}.${trackLine}${vibeLine} `
+    : `Someone's music taste is described below.${trackLine}${vibeLine} ` +
+      `Identify 3-6 artists who best represent this taste (the artists of the songs listed, if any) and research their music. `;
   const task =
-    `Research the music of these artists: ${focus.join(", ")}.${trackLine} ` +
+    subject +
     `For each artist give their genres, era, key artistic influences, the cultural or musical movements they belong to, ` +
     `their visual aesthetic (album artwork, photography, fashion, stage design), recurring imagery and motifs in their work, ` +
     `and places strongly associated with them or their sound. Then list the aesthetic and cultural threads the artists share. ` +
     `Use short phrases. Only include facts supported by sources.`;
 
-  const { value, hit } = await cached("answers", { focus, tracks: tracks.slice(0, 10) }, () =>
+  const { value, hit } = await cached("answers", { focus, tracks: tracks.slice(0, 10), vibe: vibe ?? "" }, () =>
     limit(() =>
       getClient().web.answers({
         mode: "fast",

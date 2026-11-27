@@ -4,6 +4,7 @@ import CreativitySlider from "./CreativitySlider";
 import Disclaimer from "./Disclaimer";
 import ProductCard from "./ProductCard";
 import Shapes from "./Shapes";
+import { tasteLabels } from "@/lib/input";
 import { themeVars, UPPERCASE_DISPLAY } from "@/lib/theme";
 import { levelFromCreativity, levelIndex, type GiftDNA, type Layout, type RunStats, type Shop as ShopT, type WrapInput } from "@/lib/types";
 
@@ -79,8 +80,8 @@ export default function Shop({
         <Shapes shape={t.shape} colors={[t.palette.accent, t.palette.accent2, t.palette.surface]} opacity={layout === "gallery" ? 0.18 : 0.4} count={layout === "gallery" ? 3 : 6} />
         <div className="relative z-10 mx-auto max-w-7xl">
           <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="font-mono text-xs uppercase tracking-[0.3em]">
-            {name ? `A shop wrapped for ${name}` : "A shop wrapped for them"} · from {input.artists.slice(0, 3).join(", ")}
-            {input.artists.length > 3 ? " & more" : ""}
+            {name ? `A shop wrapped for ${name}` : "A shop wrapped for them"} · from {tasteLabels(input).slice(0, 3).join(", ")}
+            {tasteLabels(input).length > 3 ? " & more" : ""}
           </motion.div>
           <motion.h1
             initial={{ y: 80, opacity: 0 }}
