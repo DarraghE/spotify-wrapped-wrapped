@@ -26,6 +26,8 @@ export interface RunState {
   log: string[];
   universe?: MusicalUniverse;
   dna?: GiftDNA;
+  /** Pre-verified catalog picks shown before the live pipeline finishes. */
+  instant?: CuratedProduct[];
   queries: DiscoveryQuery[];
   searches: Record<string, { resultCount: number; candidates: CandidateSummary[] }>;
   pages: PageCheck[];
@@ -55,6 +57,8 @@ export function reduceRun(s: RunState, e: StreamEvent): RunState {
         universe: e.universe,
         log: [...s.log, `Read ${e.universe.sources.length} sources about ${e.universe.artists.length} artists`],
       };
+    case "instant":
+      return { ...s, instant: e.products };
     case "dna":
       return { ...s, dna: e.dna, log: [...s.log, `Gift DNA: ${e.dna.aestheticName}`] };
     case "queries":

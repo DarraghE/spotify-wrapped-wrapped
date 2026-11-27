@@ -50,6 +50,12 @@ npm run build && npm start
 | `MAX_PRODUCT_PAGES` | no | Product pages verified per wrap (default 26) |
 | `CONTEXT_DEV_DISK_CACHE` | no | `1` caches real API responses in `.cache/` |
 
+## Speed: instant picks + parallel research
+
+- **Instant picks.** `data/catalog.json` holds products that were scraped and verified with Context.dev ahead of time. When a wrap starts, a rule-based matcher (`src/lib/instant.ts`) turns the artists into a weighted vibe profile, scores every catalog product (vibe cosine similarity plus budget fit) and picks 6 varied ones. This takes a few milliseconds and makes no API calls. Once the Gift DNA arrives, the picks are re-ranked with it, and they're added to the shop as an "Instant picks" section.
+- **Parallel research.** Context.dev Answers now runs in the background. The Gift DNA step no longer waits for it, which saves up to ~30 s before searching starts. If research is slow, the "musical universe" slide falls back to the Gift DNA.
+- **Rebuild the catalog** with `npm run catalog` (resumable; about 3 credits per product). Use `--per 4`, `--country GB` and `--only cosy,vintage` to tune it.
+
 ## Demo tips
 
 - Four **contrasting examples** sit on the landing page: Campfire Cathedral (indie folk), 4AM Warehouse (IDM and electronic), Smoke & Velvet (jazz and neo-soul) and Glitter Overload (hyperpop). They produce very different shops.

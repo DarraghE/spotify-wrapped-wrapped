@@ -10,6 +10,7 @@ import {
   type SearchHit,
 } from "./contextdev";
 import { tasteLabels } from "./input";
+import { instantPicks, hasCatalog } from "./instant";
 import { curateShop, interpretMusic, planMoreQueries } from "./llm";
 import type {
   CuratedProduct,
@@ -237,31 +238,32 @@ export async function runWrap(input: WrapInput, emit: Emit) {
   const started = Date.now();
   const meter = newMeter();
 
+  // Instant picks from the pre-verified catalog: no API calls, first cards in <1s.
+  if (hasCatalog()) emit({ type: "instant", products: instantPicks(input), basis: "artists" });
+
+  // Research runs in the background for the story; nothing below waits for it.
   const labels = tasteLabels(input);
   emit({ type: "status", stage: "research", message: `Context.dev is researching ${labels.slice(0, 3).join(", ")}${labels.length > 3 ? "…" : ""}` });
-  let universe;
-  try {
-    universe = await researchMusic(input.artists, input.tracks, input.vibe, meter);
-  } catch (err) {
-    emit({ type: "error", message: `Research failed: ${describeError(err)}` });
-    return;
-  }
-  if (!universe.artists.length && !universe.sharedThreads.length) {
-    emit({ type: "error", message: "Context.dev could not find sourced information about these artists. Try adding a better-known artist or song, or describe their taste in more detail." });
-    return;
-  }
-  emit({ type: "research", universe });
+  const research = researchMusic(input.artists, input.tracks, input.vibe, meter)
+    .then((universe) => {
+      if (universe.artists.length || universe.sharedThreads.length) emit({ type: "research", universe });
+    })
+    .catch(() => {
+      /* research is decoration now; the pipeline does not depend on it */
+    });
 
   emit({ type: "status", stage: "dna", message: "Decoding their Gift DNA" });
   let dna: GiftDNA;
   let queries: DiscoveryQuery[];
   try {
-    ({ dna, queries } = await interpretMusic(input, universe));
+    ({ dna, queries } = await interpretMusic(input, null));
   } catch (err) {
     emit({ type: "error", message: `Interpretation failed: ${err instanceof Error ? err.message : "unknown error"}` });
     return;
   }
   emit({ type: "dna", dna });
+  // Re-rank the instant picks with the richer Gift DNA.
+  if (hasCatalog()) emit({ type: "instant", products: instantPicks(input, { dna }), basis: "dna" });
   emit({ type: "queries", queries });
 
   emit({ type: "status", stage: "discover", message: `Searching the web for ${queries.length} kinds of gift` });
@@ -298,6 +300,7 @@ export async function runWrap(input: WrapInput, emit: Emit) {
   if (!products.length) products = ctx.verified.slice(0, 15).map((p) => ({ ...p, connection: p.angle, sectionId: sections[0].id }));
 
   emit({ type: "shop", shop: { sections: stripEmpty(sections, products), products } });
+  await research; // so its credits land in the stats; it has normally finished long ago
   emit({
     type: "done",
     stats: {
