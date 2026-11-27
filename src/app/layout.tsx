@@ -2,10 +2,12 @@ import type { Metadata, Viewport } from "next";
 import {
   Anton,
   Bricolage_Grotesque,
+  DM_Mono,
   DM_Serif_Display,
   Fraunces,
   Instrument_Serif,
   Inter,
+  Plus_Jakarta_Sans,
   Space_Grotesk,
   Space_Mono,
   Syne,
@@ -23,6 +25,8 @@ const spacemono = Space_Mono({ weight: ["400", "700"], subsets: ["latin"], varia
 const bricolage = Bricolage_Grotesque({ subsets: ["latin"], variable: "--f-bricolage" });
 const inter = Inter({ subsets: ["latin"], variable: "--f-inter" });
 const spacegrotesk = Space_Grotesk({ subsets: ["latin"], variable: "--f-spacegrotesk" });
+const jakarta = Plus_Jakarta_Sans({ weight: ["500", "800"], style: ["normal", "italic"], subsets: ["latin"], variable: "--f-jakarta" });
+const dmmono = DM_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--f-dmmono" });
 
 export const metadata: Metadata = {
   title: "Spotify Wrapped Wrapped — an unofficial gift shop for their taste",
@@ -35,7 +39,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const fonts = [anton, fraunces, instrument, syne, unbounded, dmserif, spacemono, bricolage, inter, spacegrotesk]
+  const fonts = [anton, fraunces, instrument, syne, unbounded, dmserif, spacemono, bricolage, inter, spacegrotesk, jakarta, dmmono]
     .map((f) => f.variable)
     .join(" ");
   return (

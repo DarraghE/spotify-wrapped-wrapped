@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useRef, useState } from "react";
 import CreativitySlider from "./CreativitySlider";
 import Disclaimer from "./Disclaimer";
+import Hero from "./Hero";
 import Shapes from "./Shapes";
 import TasteInput from "./TasteInput";
 import { EXAMPLES } from "@/lib/examples";
@@ -22,6 +23,8 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
   const [error, setError] = useState<string | null>(null);
   const [activeExample, setActiveExample] = useState<string | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  // First screen is the full-screen hero; coming back from a shop goes straight to the details.
+  const [stage, setStage] = useState<"hero" | "details">(initial ? "details" : "hero");
 
   const spotify = useMemo(() => parseSpotifyLink(link), [link]);
   const linkLooksWrong = link.trim().length > 8 && !spotify;
@@ -59,7 +62,21 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
     setTimeout(() => buttonRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
 
-  const words = ["SPOTIFY", "WRAPPED", "WRAPPED"];
+  if (stage === "hero") {
+    return (
+      <Hero
+        onSubmit={(l) => {
+          setLink(l);
+          setStage("details");
+          window.scrollTo({ top: 0 });
+        }}
+        onSkip={() => {
+          setStage("details");
+          window.scrollTo({ top: 0 });
+        }}
+      />
+    );
+  }
 
   return (
     <main className="relative min-h-screen overflow-hidden">
@@ -71,53 +88,30 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
           <span className="text-right opacity-80">Independent · unofficial · hackathon project</span>
         </header>
 
-        <section className="relative z-10 mx-auto mt-10 max-w-6xl">
-          <h1 className="font-display leading-[0.82] tracking-tight" aria-label="Spotify Wrapped Wrapped">
-            {words.map((w, i) => (
-              <motion.span
-                key={i}
-                initial={{ y: 120, opacity: 0, rotate: i === 2 ? -6 : 0 }}
-                animate={{ y: 0, opacity: 1, rotate: i === 2 ? -3 : 0 }}
-                transition={{ delay: 0.15 + i * 0.14, type: "spring", stiffness: 120, damping: 14 }}
-                className={`block text-[22vw] sm:text-[17vw] lg:text-[13.5rem] ${i === 1 ? "text-lime" : ""}`}
-              >
-                {i === 2 ? (
-                  <span className="relative inline-block bg-pink px-[0.06em] text-black">
-                    <span className="ribbon-x absolute inset-0 opacity-90 mix-blend-multiply" style={{ ["--ribbon" as string]: "#7b5cff" }} />
-                    <span className="relative">{w}</span>
-                    <motion.span
-                      aria-hidden
-                      className="absolute -right-[0.18em] -top-[0.32em] text-[0.42em]"
-                      animate={{ rotate: [0, 14, -10, 0] }}
-                      transition={{ repeat: Infinity, duration: 3 }}
-                    >
-                      🎀
-                    </motion.span>
-                  </span>
-                ) : (
-                  w
-                )}
-              </motion.span>
-            ))}
-          </h1>
-
+        <section className="relative z-10 mx-auto mt-6 flex max-w-6xl flex-col items-start gap-6 sm:flex-row sm:items-center">
+          <button
+            type="button"
+            onClick={() => setStage("hero")}
+            className="sww-logo h-28 w-[10.5rem] shrink-0 sm:h-36 sm:w-[13.5rem]"
+            aria-label="Spotify Wrapped Wrapped: back to start"
+          />
           <motion.p
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.7 }}
-            className="mt-8 max-w-3xl text-3xl font-bold leading-tight sm:text-5xl"
+            transition={{ delay: 0.1 }}
+            className="max-w-3xl text-3xl font-bold leading-tight sm:text-5xl"
           >
-            You know what they listen to.
+            {spotify ? "Got it. Now, who’s on it?" : "Who do they listen to?"}
             <br />
-            <span className="bg-gradient-to-r from-orange via-pink to-violet bg-clip-text text-transparent">Now know what to get them.</span>
+            <span className="bg-gradient-to-r from-orange via-pink to-violet bg-clip-text text-transparent">Then we&apos;ll find the gifts.</span>
           </motion.p>
         </section>
 
         <motion.section
           initial={{ opacity: 0, y: 40 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.9 }}
-          className="relative z-10 mx-auto mt-12 max-w-6xl rounded-[2.5rem] border-2 border-white/15 bg-[#17111f]/90 p-5 shadow-[0_30px_80px_rgba(0,0,0,0.5)] backdrop-blur sm:p-8"
+          transition={{ delay: 0.2 }}
+          className="relative z-10 mx-auto mt-10 max-w-6xl rounded-[2.5rem] border-2 border-white/15 bg-[#17111f]/90 p-5 shadow-[0_30px_80px_rgba(0,0,0,0.5)] backdrop-blur sm:p-8"
         >
           <label className="block">
             <span className="font-mono text-xs uppercase tracking-[0.2em] text-white/70">01 · Their playlist</span>
@@ -258,7 +252,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
                 initial={{ opacity: 0, y: 30 }}
                 animate={{ opacity: 1, y: 0, rotate: activeExample === ex.id ? 0 : i % 2 ? 1.5 : -1.5 }}
                 whileHover={{ y: -6, rotate: 0 }}
-                transition={{ delay: 1 + i * 0.08 }}
+                transition={{ delay: 0.3 + i * 0.08 }}
                 className={`relative overflow-hidden rounded-3xl p-5 text-left ${activeExample === ex.id ? "ring-4 ring-white" : ""}`}
                 style={{ background: `linear-gradient(135deg, ${ex.colors[0]}, ${ex.colors[1]})` }}
               >
