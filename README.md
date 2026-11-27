@@ -87,4 +87,4 @@ No accounts, payments or database. All purchases happen on the original retailer
 
 - Products, images and prices come from the retailer pages that Context.dev scraped at discovery time. Prices can change, so check the retailer before buying.
 - Gift DNA is a playful aesthetic interpretation of music. It isn't a claim about anyone's personality.
-- Spotify and Spotify Wrapped are trademarks of Spotify AB. This project uses no Spotify logos or brand assets.
+- Spotify and Spotify Wrapped are trademarks of Spotify AB. The landing-page logo (`public/logo.webp`) is our own illustration, not an official Spotify asset, but it does spell out "Spotify Wrapped" and uses a sound-wave mark in the style of Spotify's logo. Swap it out before any use beyond this hackathon.
