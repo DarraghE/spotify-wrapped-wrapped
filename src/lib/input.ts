@@ -1,4 +1,5 @@
 /** Client-safe input helpers. No Spotify data is fetched or sent to any AI model. */
+import type { WrapInput } from "./types";
 
 export interface SpotifyLink {
   kind: "playlist" | "album" | "artist" | "track";
@@ -15,7 +16,7 @@ export function parseSpotifyLink(raw: string): SpotifyLink | null {
 
 /**
  * Parses free text the user typed or pasted: "Artist", "Artist - Song",
- * "Song by Artist", comma or newline separated.
+ * "Song by Artist", or a quoted "Song" on its own, comma or newline separated.
  */
 export function parseTasteText(text: string): { artists: string[]; tracks: string[] } {
   const artists: string[] = [];
@@ -27,7 +28,10 @@ export function parseTasteText(text: string): { artists: string[]; tracks: strin
   for (const part of parts) {
     const dash = part.split(/\s+[–—-]\s+/);
     const by = part.match(/^(.+?)\s+by\s+(.+)$/i);
-    if (dash.length >= 2) {
+    const quoted = part.match(/^["“'‘](.+)["”'’]$/);
+    if (quoted) {
+      tracks.push(quoted[1].trim());
+    } else if (dash.length >= 2) {
       artists.push(dash[0].trim());
       tracks.push(dash.slice(1).join(" - ").trim());
     } else if (by) {
@@ -47,4 +51,15 @@ export function parseTasteText(text: string): { artists: string[]; tracks: strin
     });
   };
   return { artists: uniq(artists).slice(0, 20), tracks: uniq(tracks).slice(0, 30) };
+}
+
+/** A few words that describe what was wrapped: artists, else songs, else the taste description. */
+export function tasteLabels(input: Pick<WrapInput, "artists" | "tracks" | "vibe">): string[] {
+  if (input.artists.length) return input.artists;
+  if (input.tracks.length) return input.tracks;
+  return (input.vibe ?? "")
+    .split(/,|\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 6);
 }

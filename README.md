@@ -22,7 +22,7 @@ We checked Spotify's current platform rules before building:
 - Spotify's [Developer Policy](https://developer.spotify.com/policy) prohibits using Spotify content "to train a machine learning or AI model or otherwise ingest Spotify Content into a machine learning or AI model".
 - Since the [February 2026 Web API changes](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide), Development Mode apps can only read the items of playlists the signed-in user owns or collaborates on. Someone else's playlist only returns metadata.
 
-So **the app never calls the Spotify Web API and never sends Spotify data to an AI model.** When you paste a playlist link, it renders Spotify's official embed player so you can look through the playlist, and you type in the artists you see. This manual artist and song input is the main path, not a fallback.
+So **the app never calls the Spotify Web API and never sends Spotify data to an AI model.** When you paste a playlist link, it renders Spotify's official embed player so you can look through the playlist, and you type in the artists or songs you see, or just describe the vibe ("90s shoegaze, rainy-day jazz"). No artist name is required: a song or a description is enough, and the research step finds representative artists itself. This manual input is the main path, not a fallback.
 
 ## Quick start
 

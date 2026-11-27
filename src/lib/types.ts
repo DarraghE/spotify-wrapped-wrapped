@@ -30,6 +30,8 @@ export type Currency = (typeof CURRENCIES)[number];
 export interface WrapInput {
   artists: string[];
   tracks: string[];
+  /** Free-text description of their taste (genres, moods, eras). Lets people wrap without naming an artist. */
+  vibe?: string;
   recipientName?: string;
   budget?: number;
   currency: Currency;

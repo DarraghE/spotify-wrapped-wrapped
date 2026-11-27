@@ -9,6 +9,7 @@ import {
   type CallMeter,
   type SearchHit,
 } from "./contextdev";
+import { tasteLabels } from "./input";
 import { curateShop, interpretMusic, planMoreQueries } from "./llm";
 import type {
   CuratedProduct,
@@ -236,16 +237,17 @@ export async function runWrap(input: WrapInput, emit: Emit) {
   const started = Date.now();
   const meter = newMeter();
 
-  emit({ type: "status", stage: "research", message: `Context.dev is researching ${input.artists.slice(0, 3).join(", ")}${input.artists.length > 3 ? "…" : ""}` });
+  const labels = tasteLabels(input);
+  emit({ type: "status", stage: "research", message: `Context.dev is researching ${labels.slice(0, 3).join(", ")}${labels.length > 3 ? "…" : ""}` });
   let universe;
   try {
-    universe = await researchMusic(input.artists, input.tracks, meter);
+    universe = await researchMusic(input.artists, input.tracks, input.vibe, meter);
   } catch (err) {
     emit({ type: "error", message: `Research failed: ${describeError(err)}` });
     return;
   }
   if (!universe.artists.length && !universe.sharedThreads.length) {
-    emit({ type: "error", message: "Context.dev could not find sourced information about these artists. Try adding better-known artists." });
+    emit({ type: "error", message: "Context.dev could not find sourced information about these artists. Try adding a better-known artist or song, or describe their taste in more detail." });
     return;
   }
   emit({ type: "research", universe });

@@ -2,6 +2,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Shapes from "./Shapes";
+import { tasteLabels } from "@/lib/input";
 import type { RunState } from "@/lib/run-state";
 import { formatPrice, onColor, UPPERCASE_DISPLAY } from "@/lib/theme";
 import type { WrapInput } from "@/lib/types";
@@ -144,7 +145,7 @@ export default function Reveal({
                 Unwrapping {input.recipientName ? `${input.recipientName}’s` : "their"} Wrapped
               </motion.div>
               <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
-                {input.artists.map((a, i) => (
+                {tasteLabels(input).map((a, i) => (
                   <motion.span
                     key={a}
                     initial={{ y: 80, opacity: 0, rotate: i % 2 ? 6 : -6 }}

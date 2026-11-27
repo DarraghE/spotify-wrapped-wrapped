@@ -2,14 +2,19 @@ import "server-only";
 import { z } from "zod";
 import { CURRENCIES, type StreamEvent } from "./types";
 
-export const WrapInputZ = z.object({
-  artists: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-  tracks: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
-  recipientName: z.string().trim().max(40).optional(),
-  budget: z.number().positive().max(100000).optional(),
-  currency: z.enum(CURRENCIES).default("GBP"),
-  creativity: z.number().min(0).max(100).default(40),
-});
+export const WrapInputZ = z
+  .object({
+    artists: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+    tracks: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+    vibe: z.string().trim().max(300).optional(),
+    recipientName: z.string().trim().max(40).optional(),
+    budget: z.number().positive().max(100000).optional(),
+    currency: z.enum(CURRENCIES).default("GBP"),
+    creativity: z.number().min(0).max(100).default(40),
+  })
+  .refine((i) => i.artists.length > 0 || i.tracks.length > 0 || Boolean(i.vibe), {
+    message: "Add an artist, a song, or describe their taste.",
+  });
 
 /** Streams pipeline events to the browser as newline-delimited JSON. */
 export function ndjsonResponse(run: (emit: (e: StreamEvent) => void) => Promise<void>) {

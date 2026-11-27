@@ -137,6 +137,15 @@ function budgetLine(input: WrapInput) {
   return input.budget ? `Gift budget: about ${input.budget} ${input.currency} per item.` : "No fixed budget.";
 }
 
+/** The taste the user gave us. Artists are optional: songs or a description alone are enough. */
+function tasteLine(input: WrapInput) {
+  const lines: string[] = [];
+  if (input.artists.length) lines.push(`Artists: ${input.artists.join(", ")}`);
+  if (input.vibe) lines.push(`Their taste in their own words: ${input.vibe}`);
+  if (!input.artists.length) lines.push("No artists were named; rely on the songs, the description and the research.");
+  return lines.join("\n");
+}
+
 export async function interpretMusic(
   input: WrapInput,
   universe: MusicalUniverse,
@@ -146,7 +155,7 @@ export async function interpretMusic(
     .map((l) => `${mix[l]} ${l}`)
     .join(", ");
 
-  const user = `Artists: ${input.artists.join(", ")}
+  const user = `${tasteLine(input)}
 ${input.tracks.length ? `Favourite songs: ${input.tracks.join("; ")}` : ""}
 ${budgetLine(input)}
 Creativity setting: ${input.creativity}/100.
@@ -191,7 +200,7 @@ export async function planMoreQueries(
     touchstones: dna.touchstones,
     strands: dna.strands,
   })}
-Artists: ${input.artists.join(", ")}
+${tasteLine(input)}
 ${budgetLine(input)}
 
 The user moved the creativity slider. Write 4 new product search queries, all at level "${level}".
@@ -249,7 +258,7 @@ Gift DNA: ${JSON.stringify({
     touchstones: dna.touchstones,
     strands: dna.strands,
   })}
-Artists: ${input.artists.join(", ")}
+${tasteLine(input)}
 
 Verified products (scraped from their real product pages by Context.dev):
 ${JSON.stringify(catalogue)}
