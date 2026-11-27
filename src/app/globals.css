@@ -35,6 +35,13 @@ body {
   color: #000;
 }
 
+/* The logo image, faded at the edges so its dark backdrop has no hard box on any background */
+.sww-logo {
+  background: url("/logo.webp") center / cover no-repeat;
+  -webkit-mask: radial-gradient(ellipse 58% 62% at 50% 50%, #000 70%, transparent 100%);
+  mask: radial-gradient(ellipse 58% 62% at 50% 50%, #000 70%, transparent 100%);
+}
+
 /* Diagonal ribbon used on the hero and gift boxes */
 .ribbon-x {
   background:
