@@ -12,7 +12,19 @@ import { CURRENCIES, type Currency, type WrapInput } from "@/lib/types";
 
 const CURRENCY_SYMBOL: Record<Currency, string> = { GBP: "£", USD: "$", EUR: "€", CAD: "C$", AUD: "A$" };
 
-export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput) => void; initial?: WrapInput | null }) {
+/** The competition playlist ("Dancehall Queen"): pasting it plays the recorded demo instead of a live run. */
+const DEMO_PLAYLIST_ID = "37i9dQZF1DX0cNYCfLOrsu";
+const isDemoLink = (l: string) => parseSpotifyLink(l)?.id === DEMO_PLAYLIST_ID;
+
+export default function Landing({
+  onWrap,
+  onDemo,
+  initial,
+}: {
+  onWrap: (input: WrapInput) => void;
+  onDemo?: () => void;
+  initial?: WrapInput | null;
+}) {
   const [link, setLink] = useState("");
   const [artists, setArtists] = useState<string[]>(initial?.artists ?? []);
   const [tracks, setTracks] = useState<string[]>(initial?.tracks ?? []);
@@ -31,6 +43,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
   const linkLooksWrong = link.trim().length > 8 && !spotify;
 
   const submit = () => {
+    if (onDemo && isDemoLink(link)) return onDemo();
     if (!artists.length && !tracks.length && !vibe.trim()) {
       setError(
         spotify
@@ -69,6 +82,7 @@ export default function Landing({ onWrap, initial }: { onWrap: (input: WrapInput
     return (
       <Hero
         onSubmit={(l) => {
+          if (onDemo && isDemoLink(l)) return onDemo();
           setLink(l);
           setStage("details");
           window.scrollTo({ top: 0 });
