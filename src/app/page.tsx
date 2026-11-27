@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import Landing from "@/components/Landing";
 import Reveal from "@/components/Reveal";
 import Shop from "@/components/Shop";
@@ -8,6 +8,11 @@ import { initialRun, mergeMore, reduceRun } from "@/lib/run-state";
 import { levelFromCreativity, type CuratedProduct, type Level, type RunStats, type Shop as ShopT, type StreamEvent, type WrapInput } from "@/lib/types";
 
 type Phase = "landing" | "reveal" | "shop";
+
+interface DemoRecording {
+  input: WrapInput;
+  events: { at: number; e: StreamEvent }[];
+}
 
 const INSTANT_SECTION = { id: "instant", title: "Instant picks", blurb: "Pre-verified finds matched to their vibe in under a second." };
 
@@ -38,11 +43,13 @@ export default function Home() {
   const triedLevels = useRef(new Set<Level>());
   const extraQueries = useRef<string[]>([]);
   const instantRef = useRef<CuratedProduct[]>([]);
+  const demoRef = useRef(false);
 
   const start = useCallback((inp: WrapInput) => {
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
+    demoRef.current = false;
     dispatch({ type: "reset" });
     setShop(null);
     setInput(inp);
@@ -74,7 +81,36 @@ export default function Home() {
     window.scrollTo({ top: 0 });
   };
 
+  // Competition demo: /?demo=1 replays a recorded real Context.dev run
+  // (public/demo.json, built by scripts/record-demo.mjs). No API keys, no credits.
+  const startDemo = useCallback(async (demo: DemoRecording) => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    demoRef.current = true;
+    dispatch({ type: "reset" });
+    setShop(null);
+    setInput(demo.input);
+    setCreativity(demo.input.creativity);
+    setPhase("reveal");
+    for (const { e } of demo.events) {
+      if (ac.signal.aborted) return;
+      dispatch({ type: "event", e });
+      if (e.type === "shop") setShop(e.shop);
+      // Fast replay: the whole run lands in a few seconds; the story still paces itself.
+      await new Promise((r) => setTimeout(r, e.type === "checking" ? 15 : 40));
+    }
+  }, []);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("demo") !== "1") return;
+    fetch("/demo.json")
+      .then((r) => (r.ok ? (r.json() as Promise<DemoRecording>) : null))
+      .then((demo) => demo && startDemo(demo))
+      .catch(() => {});
+  }, [startDemo]);
+
   const fetchMore = (value: number) => {
+    if (demoRef.current) return; // the recorded demo has no live backend calls
     if (!input || !shop || !run.dna || busy) return;
     const level = levelFromCreativity(value);
     const atLevel = shop.products.filter((p) => p.level === level).length;
