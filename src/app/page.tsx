@@ -101,13 +101,15 @@ export default function Home() {
       await new Promise((r) => setTimeout(r, e.type === "checking" ? 15 : 40));
     }
   }, []);
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("demo") !== "1") return;
+  const loadDemo = useCallback(() => {
     fetch("/demo.json")
       .then((r) => (r.ok ? (r.json() as Promise<DemoRecording>) : null))
       .then((demo) => demo && startDemo(demo))
       .catch(() => {});
   }, [startDemo]);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("demo") === "1") loadDemo();
+  }, [loadDemo]);
 
   const fetchMore = (value: number) => {
     if (demoRef.current) return; // the recorded demo has no live backend calls
@@ -196,5 +198,5 @@ export default function Home() {
       />
     );
   }
-  return <Landing onWrap={start} initial={input} />;
+  return <Landing onWrap={start} onDemo={loadDemo} initial={input} />;
 }
