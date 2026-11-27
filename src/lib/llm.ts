@@ -148,7 +148,7 @@ function tasteLine(input: WrapInput) {
 
 export async function interpretMusic(
   input: WrapInput,
-  universe: MusicalUniverse,
+  universe?: MusicalUniverse | null,
 ): Promise<{ dna: GiftDNA; queries: DiscoveryQuery[] }> {
   const mix = queryMix(input.creativity);
   const mixText = LEVELS.filter((l) => mix[l] > 0)
@@ -160,8 +160,11 @@ ${input.tracks.length ? `Favourite songs: ${input.tracks.join("; ")}` : ""}
 ${budgetLine(input)}
 Creativity setting: ${input.creativity}/100.
 
-Sourced research from Context.dev (JSON):
-${JSON.stringify({ artists: universe.artists, sharedThreads: universe.sharedThreads })}
+${
+    universe && (universe.artists.length || universe.sharedThreads.length)
+      ? `Sourced research from Context.dev (JSON):\n${JSON.stringify({ artists: universe.artists, sharedThreads: universe.sharedThreads })}`
+      : "No sourced research is available yet: rely on well-established knowledge of these artists and stay general where unsure."
+  }
 
 Build their Gift DNA and a shop theme that looks dramatically specific to this music, not a generic template.
 ${LAYOUT_GUIDE}

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "catalog": "node --env-file=.env.local scripts/build-catalog.mjs"
   },
   "dependencies": {
     "context.dev": "^3.30.0",

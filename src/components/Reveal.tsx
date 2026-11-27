@@ -5,7 +5,7 @@ import Shapes from "./Shapes";
 import { tasteLabels } from "@/lib/input";
 import type { RunState } from "@/lib/run-state";
 import { formatPrice, onColor, UPPERCASE_DISPLAY } from "@/lib/theme";
-import type { WrapInput } from "@/lib/types";
+import type { CuratedProduct, VerifiedProduct, WrapInput } from "@/lib/types";
 
 type SlideId = "intro" | "universe" | "aesthetic" | "dna" | "discover" | "box";
 const SLIDES: SlideId[] = ["intro", "universe", "aesthetic", "dna", "discover", "box"];
@@ -41,13 +41,38 @@ export default function Reveal({
     () =>
       ({
         intro: true,
-        universe: Boolean(run.universe),
+        // Research runs in parallel now; fall back to the Gift DNA if it is slower.
+        universe: Boolean(run.universe || run.dna),
         aesthetic: Boolean(run.dna),
         dna: Boolean(run.dna),
         discover: run.queries.length > 0,
         box: Boolean(run.shop),
       }) satisfies Record<SlideId, boolean>,
     [run.universe, run.dna, run.queries.length, run.shop],
+  );
+
+  const uni = useMemo(
+    () =>
+      run.universe
+        ? {
+            names: run.universe.artists.map((a) => a.name),
+            genres: unique(run.universe.artists.flatMap((a) => a.genres)),
+            movements: unique(run.universe.artists.flatMap((a) => a.movements)),
+            places: unique(run.universe.artists.flatMap((a) => a.places)),
+            thread: run.universe.sharedThreads.slice(0, 2).join(". "),
+            sources: run.universe.sources,
+          }
+        : run.dna
+          ? {
+              names: input.artists,
+              genres: run.dna.genres,
+              movements: run.dna.movements,
+              places: run.dna.touchstones,
+              thread: run.dna.universeSummary,
+              sources: [] as string[],
+            }
+          : null,
+    [run.universe, run.dna, input.artists],
   );
 
   const slide = SLIDES[idx];
@@ -162,31 +187,33 @@ export default function Reveal({
             </motion.section>
           )}
 
-          {slide === "universe" && run.universe && (
+          {slide === "universe" && uni && (
             <motion.section key="universe" className="w-full max-w-6xl" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -80 }}>
               <SlideKicker>Their musical universe</SlideKicker>
               <div className="mt-6 grid items-center gap-10 lg:grid-cols-[1fr_1.1fr]">
-                <Orbit names={run.universe.artists.map((a) => a.name).slice(0, 7)} ink={ink} colors={APP_COLORS} />
+                <Orbit names={uni.names.slice(0, 7)} ink={ink} colors={APP_COLORS} />
                 <div>
-                  <ChipCloud label="Genres" items={unique(run.universe.artists.flatMap((a) => a.genres)).slice(0, 8)} delay={0.3} />
-                  <ChipCloud label="Movements" items={unique(run.universe.artists.flatMap((a) => a.movements)).slice(0, 6)} delay={0.8} />
-                  <ChipCloud label="Places" items={unique(run.universe.artists.flatMap((a) => a.places)).slice(0, 6)} delay={1.3} />
-                  {run.universe.sharedThreads[0] && (
+                  <ChipCloud label="Genres" items={uni.genres.slice(0, 8)} delay={0.3} />
+                  <ChipCloud label="Movements" items={uni.movements.slice(0, 6)} delay={0.8} />
+                  <ChipCloud label={run.universe ? "Places" : "Touchstones"} items={uni.places.slice(0, 6)} delay={1.3} />
+                  {uni.thread && (
                     <motion.p
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: 1.9 }}
                       className="mt-6 text-2xl font-bold leading-snug sm:text-3xl"
                     >
-                      “{run.universe.sharedThreads.slice(0, 2).join(". ")}”
+                      “{uni.thread}”
                     </motion.p>
                   )}
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 0.75 }} transition={{ delay: 2.4 }} className="mt-5 font-mono text-[11px] uppercase tracking-widest">
-                    Researched live by Context.dev · {run.universe.sources.length} sources
-                    <div className="mt-1 normal-case tracking-normal opacity-80">
-                      {unique(run.universe.sources.map(hostOf)).slice(0, 6).join(" · ")}
-                    </div>
-                  </motion.div>
+                  {uni.sources.length > 0 && (
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 0.75 }} transition={{ delay: 2.4 }} className="mt-5 font-mono text-[11px] uppercase tracking-widest">
+                      Researched live by Context.dev · {uni.sources.length} sources
+                      <div className="mt-1 normal-case tracking-normal opacity-80">
+                        {unique(uni.sources.map(hostOf)).slice(0, 6).join(" · ")}
+                      </div>
+                    </motion.div>
+                  )}
                 </div>
               </div>
             </motion.section>
@@ -381,6 +408,8 @@ export default function Reveal({
         </AnimatePresence>
       </div>
 
+      {slide !== "box" && <InstantTray run={run} ink={ink} />}
+
       {run.error && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-6">
           <div className="max-w-lg rounded-3xl bg-white p-8 text-black">
@@ -496,6 +525,47 @@ function StatusTicker({ run, ink }: { run: RunState; ink: string }) {
           <span className="animate-pulse">_</span>
         </motion.div>
       </AnimatePresence>
+    </div>
+  );
+}
+
+/** Instant catalog picks immediately, then live verified finds as they land. */
+function InstantTray({ run, ink }: { run: RunState; ink: string }) {
+  const live = run.pages.filter((p) => p.state === "verified" && p.product).map((p) => p.product!) as VerifiedProduct[];
+  const items: (CuratedProduct | VerifiedProduct)[] = [...(run.instant ?? []), ...live];
+  if (!items.length) return null;
+  return (
+    <div className="absolute inset-x-0 bottom-0 z-30 px-4 pb-3">
+      <div className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.2em] opacity-75">
+        {run.instant?.length ?? 0} instant picks{live.length ? ` · ${live.length} live finds` : ""} · tap to view
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        <AnimatePresence initial={false}>
+          {items.map((p) => (
+            <motion.a
+              key={p.url}
+              href={p.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              layout
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex w-56 shrink-0 items-center gap-2 rounded-xl p-1.5 pr-3"
+              style={{ background: `${ink}1f` }}
+              title={"connection" in p ? p.connection : p.angle}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.images[0]} alt="" referrerPolicy="no-referrer" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+              <div className="min-w-0 text-xs leading-tight">
+                <div className="truncate font-bold">{p.name}</div>
+                <div className="truncate opacity-75">
+                  {formatPrice(p.price, p.currency) ?? p.domain} · {p.queryId === "instant" ? "instant" : "live"}
+                </div>
+              </div>
+            </motion.a>
+          ))}
+        </AnimatePresence>
+      </div>
     </div>
   );
 }

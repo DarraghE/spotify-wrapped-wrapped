@@ -5,9 +5,19 @@ import Reveal from "@/components/Reveal";
 import Shop from "@/components/Shop";
 import { streamEvents } from "@/lib/client-stream";
 import { initialRun, mergeMore, reduceRun } from "@/lib/run-state";
-import { levelFromCreativity, type Level, type RunStats, type Shop as ShopT, type StreamEvent, type WrapInput } from "@/lib/types";
+import { levelFromCreativity, type CuratedProduct, type Level, type RunStats, type Shop as ShopT, type StreamEvent, type WrapInput } from "@/lib/types";
 
 type Phase = "landing" | "reveal" | "shop";
+
+const INSTANT_SECTION = { id: "instant", title: "Instant picks", blurb: "Pre-verified finds matched to their vibe in under a second." };
+
+/** Appends the instant catalog picks to the curated shop as their own section. */
+function withInstant(shop: ShopT, instant: CuratedProduct[]): ShopT {
+  const urls = new Set(shop.products.map((p) => p.url));
+  const extra = instant.filter((p) => !urls.has(p.url));
+  if (!extra.length) return shop;
+  return { sections: [...shop.sections, INSTANT_SECTION], products: [...shop.products, ...extra] };
+}
 
 type Action = { type: "reset" } | { type: "event"; e: StreamEvent };
 
@@ -27,6 +37,7 @@ export default function Home() {
   const abortRef = useRef<AbortController | null>(null);
   const triedLevels = useRef(new Set<Level>());
   const extraQueries = useRef<string[]>([]);
+  const instantRef = useRef<CuratedProduct[]>([]);
 
   const start = useCallback((inp: WrapInput) => {
     abortRef.current?.abort();
@@ -38,6 +49,7 @@ export default function Home() {
     setCreativity(inp.creativity);
     triedLevels.current = new Set([levelFromCreativity(inp.creativity)]);
     extraQueries.current = [];
+    instantRef.current = [];
     setMoreStats(null);
     setLiveNote(null);
     setPhase("reveal");
@@ -47,7 +59,8 @@ export default function Home() {
       inp,
       (e) => {
         dispatch({ type: "event", e });
-        if (e.type === "shop") setShop(e.shop);
+        if (e.type === "instant") instantRef.current = e.products;
+        if (e.type === "shop") setShop(withInstant(e.shop, instantRef.current));
       },
       ac.signal,
     ).catch((err) => {

@@ -143,6 +143,7 @@ export interface CandidateSummary {
 export type StreamEvent =
   | { type: "status"; stage: Stage; message: string }
   | { type: "research"; universe: MusicalUniverse }
+  | { type: "instant"; products: CuratedProduct[]; basis: "artists" | "dna" }
   | { type: "dna"; dna: GiftDNA }
   | { type: "queries"; queries: DiscoveryQuery[] }
   | {
