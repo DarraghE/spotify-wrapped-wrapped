@@ -6,6 +6,39 @@
 
 Paste a Spotify playlist someone loves. The app reads the music, works out the world it lives in, and fills an endless feed with real, in-stock gifts from independent shops, each with one line on why it fits *their* music.
 
+**Live: [spotify.darraghevanson.com](https://spotify.darraghevanson.com)**
+
+![Results for an 80s synthpop playlist: the playlist cover, the aesthetic headline "Chrome Twilight Romance", its top artists, and the first row of gifts](docs/screenshots/results.jpg)
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/landing.jpg" alt="Landing page: paste a playlist link"></td>
+    <td width="50%"><img src="docs/screenshots/landing-artists.jpg" alt="No link? Typing artists instead"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Paste a playlist link</sub></td>
+    <td align="center"><sub>No link? Type their artists instead</sub></td>
+  </tr>
+</table>
+
+![The gift feed: verified products with store, price, and a line tying each one to a specific artist or song](docs/screenshots/feed.jpg)
+<p align="center"><sub>The feed: every card is a real, in-stock product with the reason it fits the music</sub></p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/mobile-landing.jpg" alt="Landing page on a phone"></td>
+    <td width="33%"><img src="docs/screenshots/mobile-results.jpg" alt="Results header on a phone"></td>
+    <td width="33%"><img src="docs/screenshots/mobile-feed.jpg" alt="Gift feed on a phone"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Phone: landing</sub></td>
+    <td align="center"><sub>Phone: reading the playlist</sub></td>
+    <td align="center"><sub>Phone: the feed</sub></td>
+  </tr>
+</table>
+
 ## The flow
 
 1. **Paste a link.** Playlist, album, artist or song, including `spotify.link` share links. No link? Type a few artists.
