@@ -1,0 +1,5 @@
+.env*
+!.env.example
+.scratch
+.next
+node_modules

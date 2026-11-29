@@ -1,388 +1,310 @@
 import "server-only";
-import {
-  describeError,
-  isFatal,
-  newMeter,
-  researchMusic,
-  scrapeProduct,
-  searchWeb,
-  type CallMeter,
-  type SearchHit,
-} from "./contextdev";
-import { tasteLabels } from "./input";
-import { instantPicks, hasCatalog } from "./instant";
-import { curateShop, interpretMusic, planMoreQueries } from "./llm";
-import type {
-  CuratedProduct,
-  DiscoveryQuery,
-  GiftDNA,
-  Level,
-  ShopSection,
-  StreamEvent,
-  VerifiedProduct,
-  WrapInput,
-} from "./types";
+import { createHash } from "node:crypto";
+import { contextErrorMessage, researchArtists, scrapeProduct, searchProducts, type Hit } from "./contextdev";
+import { judge, moreIdeas, quickIdeas, readMusic, type Verdict } from "./llm";
+import { guessCurrency, toCurrency } from "./money";
+import { prettyDomain, verifyShopify } from "./shopify";
+import { isShortLink, parseSpotifyLink, readSpotify, sourceFromText } from "./spotify";
+import type { Gift, MoreContext, Reading, Source, StreamEvent, Thread } from "./types";
+import { domainOf, urlKey } from "./util";
 
 type Emit = (e: StreamEvent) => void;
 
-// ---------------------------------------------------------------- candidate ranking
+const SCRAPE_BUDGET = Number(process.env.SCRAPE_BUDGET ?? 120); // pages verified via Context.dev per batch (2 credits each)
+const PER_IDEA_KEEP = 2; // gifts shown per idea
+const PER_KIND_KEEP = 2; // gifts shown per kind of object (flask, table lamp…) per batch
+const PER_KIND_TOTAL = 4; // …and across the whole feed
+const PER_STORE_KEEP = 1; // gifts shown per shop per batch
+const JUDGE_PER_IDEA = 8; // search results scored per idea
+// Shops pricing in other currencies are usually far away and awkward to buy from.
+const CURRENCIES = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK"]);
+const MIN_SCORE = 7;
+const MIN_USD = 8;
+const MAX_USD = 260;
 
-const PRODUCT_PATH = /\/(products?|p|item|items|listing|listings|shop\/[^/]+\/[^/]+|dp|buy|store\/[^/]+)\/|[-_/]p\d{3,}|\.html?$|\/[a-z0-9-]+-\d{4,}(\/|$)/i;
-const NON_PRODUCT_PATH = /\/(blog|blogs\/[^/]+$|news|journal|article|articles|guide|guides|search|category|categories|collections\/[^/]+\/?$|c\/|tag|tags|stories|story|about|wiki|forum|review|reviews|best-|top-\d+)/i;
+// ------------------------------------------------------------------ candidate ranking
 
-export function domainOf(url: string) {
+const PRODUCT_PATH = /\/products?\/[^/]+|\/p\/[^/]+|\/item\/|\/shop\/[^/]+\/[^/]+|\.html?$/i;
+const JUNK = /\b(best|top \d+|\d+ (gifts|ideas)|gift guide|ideas for|review|vs\.?|how to|wholesale|bulk|pack of \d{2,}|replacement|refill|spare|template|pattern pdf)\b/i;
+const NEVER = /\b(vinyl|lp|cassette|cds?|headphones?|earbuds?|speakers?|turntable|record player|gift ?card|e-?gift|tickets?|band tee|tour tee|sample|swatch|deposit|custom order|shipping|insurance|warranty|subscription|digital download|download|pdf|svg|printable|wholesale|laserable|sublimation|blanks?)\b/i;
+
+function rank(hit: Hit) {
+  let path = "";
   try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
-function candidateScore(hit: SearchHit): number {
-  let u: URL;
-  try {
-    u = new URL(hit.url);
+    path = new URL(hit.url).pathname;
   } catch {
     return -1;
   }
-  const path = u.pathname;
-  if (path === "/" || path === "") return -1;
-  let score = { high: 3, medium: 2, low: 1 }[hit.relevance] ?? 1;
-  if (PRODUCT_PATH.test(path)) score += 4;
-  if (/collections\/[^/]+\/products\//i.test(path)) score += 1;
-  if (NON_PRODUCT_PATH.test(path) && !/\/products?\//i.test(path)) score -= 5;
-  if (/\b(best|top \d+|gift guide|ideas|\d+ gifts)\b/i.test(hit.title)) score -= 4;
-  if (/[£$€]\s?\d/.test(hit.description) || /\b(add to (cart|basket)|in stock|free shipping)\b/i.test(hit.description)) score += 2;
-  return score;
+  if (!PRODUCT_PATH.test(path) || JUNK.test(hit.title) || NEVER.test(hit.title)) return -1;
+  let s = { high: 3, medium: 2, low: 1 }[hit.relevance] ?? 1;
+  if (/\/products\//.test(path)) s += 2;
+  return s;
 }
 
-function rankCandidates(hits: SearchHit[], seen: Set<string>): SearchHit[] {
-  return hits
-    .map((h) => ({ h, s: candidateScore(h) }))
-    .filter(({ h, s }) => s >= 3 && !seen.has(normalizeUrl(h.url)))
-    .sort((a, b) => b.s - a.s)
-    .map(({ h }) => h);
+const shortId = (s: string) => createHash("sha1").update(s).digest("base64url").slice(0, 10);
+
+function singular(word: string) {
+  if (/(ss|sh|ch|x)es$/.test(word)) return word.slice(0, -2);
+  return word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
 }
 
-function normalizeUrl(url: string) {
-  try {
-    const u = new URL(url);
-    return (u.hostname.replace(/^www\./, "") + u.pathname).replace(/\/$/, "").toLowerCase();
-  } catch {
-    return url;
-  }
+/** "ribbed amber glass tumblers" -> "tumbler": the kind of object, used to keep the feed varied. */
+function kindOf(query: string) {
+  return singular(query.toLowerCase().trim().split(/\s+/).pop() ?? "");
 }
 
-// ---------------------------------------------------------------- verification
-
-const OBVIOUS = /\b(vinyl|lp|cassette|cd|headphones?|earbuds?|speaker|turntable|gift ?card|e-?gift|ticket)\b/i;
-
-function guardProduct(input: WrapInput, p: { name: string; price: number | null; currency: string | null }): string | null {
-  const lname = p.name.toLowerCase();
-  for (const a of input.artists) {
-    const al = a.toLowerCase().trim();
-    if (al.length >= 4 && lname.includes(al)) return "Artist merch — too obvious";
-  }
-  if (OBVIOUS.test(p.name)) return "Too obvious for this shop";
-  if (input.budget && p.price != null && p.currency?.toUpperCase() === input.currency && p.price > input.budget * 1.15) {
-    return `Over budget (${p.price} ${p.currency})`;
-  }
-  return null;
+/** The judge's category, normalised: "Incense Holders" -> "incense holder". */
+function categoryKey(category: string) {
+  const words = category.toLowerCase().replace(/[^a-z\s-]/g, "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "";
+  words[words.length - 1] = singular(words[words.length - 1]);
+  return words.slice(-2).join(" ");
 }
 
-interface DiscoverContext {
-  input: WrapInput;
-  meter: CallMeter;
-  emit: Emit;
-  seen: Set<string>;
-  perDomain: Map<string, number>;
-  verified: VerifiedProduct[];
-  stats: { searches: number; pagesChecked: number };
-  maxScrapes: number;
-  scrapes: number;
-  fatal: string | null;
+/** Store name from metadata, else from a page title like "Brass Snuffer – Mercy Forest" when it matches the domain. */
+function storeName(siteName: string | null, pageTitle: string, url: string) {
+  const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const base = squash(domainOf(url).split(".")[0]);
+  const fits = (s: string) => s.length >= 2 && s.length <= 32 && (squash(s).includes(base.slice(0, 5)) || base.includes(squash(s).slice(0, 5)));
+  if (siteName && siteName.length <= 32) return siteName;
+  const last = pageTitle.split(/\s+[|–—-]\s+/).pop()?.trim() ?? "";
+  if (last !== pageTitle && fits(last)) return last;
+  return prettyDomain(url);
 }
 
-async function verify(ctx: DiscoverContext, hit: SearchHit, q: DiscoveryQuery) {
-  const url = hit.url;
-  const domain = domainOf(url);
-  ctx.scrapes++;
-  ctx.stats.pagesChecked++;
-  ctx.emit({ type: "checking", url, domain, queryId: q.id });
-  const res = await scrapeProduct(url, ctx.input.currency, ctx.meter);
-  if (!res.ok) {
-    ctx.perDomain.set(domain, Math.max(0, (ctx.perDomain.get(domain) ?? 1) - 1));
-    ctx.emit({ type: "rejected", url, domain, reason: res.reason });
-    if (/credits exhausted|key rejected/.test(res.reason)) ctx.fatal = res.reason;
-    return;
-  }
-  const guard = guardProduct(ctx.input, res.product);
-  if (guard) {
-    ctx.perDomain.set(domain, Math.max(0, (ctx.perDomain.get(domain) ?? 1) - 1));
-    ctx.emit({ type: "rejected", url, domain, reason: guard });
-    return;
-  }
-  const product: VerifiedProduct = {
-    id: `p${ctx.verified.length + 1}-${Math.random().toString(36).slice(2, 6)}`,
-    url,
-    domain,
-    ...res.product,
-    queryId: q.id,
-    query: q.query,
-    angle: q.angle,
-    level: q.level,
-    verifiedAt: new Date().toISOString(),
+/** The same product often turns up at several shops under slightly different titles. */
+function titleWords(title: string) {
+  return new Set(title.toLowerCase().replace(/[^a-z0-9s]/g, " ").split(/s+/).filter((w) => w.length > 2));
+}
+function overlap(a: Set<string>, b: Set<string>) {
+  if (!a.size || !b.size) return 0;
+  let n = 0;
+  for (const w of a) if (b.has(w)) n++;
+  return n / Math.min(a.size, b.size);
+}
+
+// ------------------------------------------------------------------ the hunt
+
+/**
+ * For every idea, as soon as it arrives:
+ *   search -> the model scores the results from title + snippet -> only the
+ *   best few get verified on the shop's own page -> each verified gift streams
+ *   to the browser the moment it's confirmed.
+ * Judging before verifying means we only pay to verify products we'd show.
+ * `ideas` can be several promises (a fast first set and a slower, better set)
+ * so searching starts as early as possible.
+ */
+async function hunt(source: Source, reading: Promise<Reading | null>, ideas: Promise<Thread[]>[], seenIn: string[], kindsIn: string[], emit: Emit, signal: AbortSignal) {
+  const started = Date.now();
+  const seen = new Set(seenIn);
+  const images = new Set<string>();
+  const titles: Set<string>[] = [];
+  const queries = new Set<string>();
+  const perDomain = new Map<string, number>();
+  const kindCount = new Map<string, number>();
+  for (const k of kindsIn) kindCount.set(k, (kindCount.get(k) ?? 0) + 1);
+  const kindsThisBatch = new Map<string, number>();
+  const kinds: string[] = [];
+  const used: string[] = [];
+  let scrapes = 0;
+  let found = 0;
+  let checked = 0;
+  let fatal: string | null = null;
+  const stats = { hits: 0, passed: 0, verified: 0 };
+
+  // An idea's second pick waits until a few other gifts have gone out, so two
+  // similar things never land side by side in the grid.
+  let shown = 0;
+  const held: { gift: Gift; after: number }[] = [];
+  const send = (gift: Gift) => {
+    shown++;
+    emit({ type: "gifts", gifts: [gift] });
+    const ready = held.findIndex((h) => h.after <= shown);
+    if (ready >= 0) send(held.splice(ready, 1)[0].gift);
   };
-  ctx.verified.push(product);
-  ctx.emit({ type: "verified", product });
-}
 
-function canSchedule(ctx: DiscoverContext, hit: SearchHit) {
-  if (ctx.fatal || ctx.scrapes >= ctx.maxScrapes) return false;
-  const key = normalizeUrl(hit.url);
-  if (ctx.seen.has(key)) return false;
-  const domain = domainOf(hit.url);
-  if ((ctx.perDomain.get(domain) ?? 0) >= 2) return false;
-  ctx.seen.add(key);
-  ctx.perDomain.set(domain, (ctx.perDomain.get(domain) ?? 0) + 1);
-  return true;
-}
+  /** Reserve a slot for this kind of object; false if the feed already has enough of them. */
+  const reserveKind = (kind: string) => {
+    if ((kindsThisBatch.get(kind) ?? 0) >= PER_KIND_KEEP || (kindCount.get(kind) ?? 0) >= PER_KIND_TOTAL) return false;
+    kindsThisBatch.set(kind, (kindsThisBatch.get(kind) ?? 0) + 1);
+    kindCount.set(kind, (kindCount.get(kind) ?? 0) + 1);
+    return true;
+  };
+  const releaseKind = (kind: string) => {
+    kindsThisBatch.set(kind, Math.max(0, (kindsThisBatch.get(kind) ?? 1) - 1));
+    kindCount.set(kind, Math.max(0, (kindCount.get(kind) ?? 1) - 1));
+  };
 
-async function discover(ctx: DiscoverContext, queries: DiscoveryQuery[], target: number, firstPassPerQuery: number) {
-  const leftovers: { q: DiscoveryQuery; hits: SearchHit[] }[] = [];
+  const claimUrl = (url: string) => {
+    const key = urlKey(url);
+    const domain = domainOf(url);
+    if (seen.has(key) || (perDomain.get(domain) ?? 0) >= PER_STORE_KEEP) return false;
+    seen.add(key);
+    perDomain.set(domain, (perDomain.get(domain) ?? 0) + 1);
+    return true;
+  };
+  const releaseDomain = (url: string) => {
+    const d = domainOf(url);
+    perDomain.set(d, Math.max(0, (perDomain.get(d) ?? 1) - 1));
+  };
 
-  // Every query searches concurrently; each starts verifying its best
-  // candidates as soon as its own results land.
+  /** Checks the product page is real, in stock and sensibly priced. Returns the gift or null. */
+  const verify = async (thread: Thread, hit: Hit, why: string): Promise<Gift | null> => {
+    if (signal.aborted) return null;
+    checked++;
+    let g: Omit<Gift, "id" | "why" | "anchor" | "query"> | null = null;
+    const v = await verifyShopify(hit.url);
+    if (v.ok) {
+      const p = v.product;
+      const domain = domainOf(p.url);
+      g = { url: p.url, store: p.store, domain, title: p.title, price: p.price, priceFrom: p.priceFrom, currency: p.currency ?? guessCurrency(domain), image: p.image, image2: p.image2, aspect: p.aspect };
+    } else if (v.fallback && scrapes < SCRAPE_BUDGET) {
+      // Couldn't read the shop directly (not Shopify, or it's rate limiting us): verify with Context.dev.
+      scrapes++;
+      const s = await scrapeProduct(hit.url);
+      const domain = domainOf(hit.url);
+      if (s?.price) {
+        g = { url: hit.url, store: storeName(s.siteName, hit.title, hit.url), domain, title: s.title, price: s.price, priceFrom: false, currency: s.currency ?? guessCurrency(domain), image: s.images[0], image2: s.images[1] ?? null, aspect: 1 };
+      }
+    }
+    if (!g || NEVER.test(g.title)) return null;
+    if (!g.currency || !CURRENCIES.has(g.currency.toUpperCase())) return null;
+    const usd = g.price != null ? toCurrency(g.price, g.currency, "USD") : null;
+    if (usd != null && (usd < MIN_USD || usd > MAX_USD)) return null;
+    const imgKey = g.image.replace(/\?.*$/, "");
+    const words = titleWords(g.title);
+    if (images.has(imgKey) || titles.some((t) => overlap(t, words) >= 0.75)) return null;
+    images.add(imgKey);
+    titles.push(words);
+    stats.verified++;
+    return { ...g, id: shortId(urlKey(g.url)), why, anchor: thread.anchor, query: thread.query };
+  };
+
+  const searchIdea = async (thread: Thread) => {
+    const q = thread.query.toLowerCase();
+    if (queries.has(q) || signal.aborted) return;
+    queries.add(q);
+    used.push(thread.query);
+
+    let hits: Hit[] = [];
+    try {
+      hits = await searchProducts(thread.query);
+    } catch (err) {
+      fatal ??= contextErrorMessage(err);
+      return;
+    }
+    const ranked = hits
+      .map((h) => ({ h, s: rank(h) }))
+      .filter((x) => x.s > 0 && !seen.has(urlKey(x.h.url)))
+      .sort((a, b) => b.s - a.s)
+      .slice(0, JUDGE_PER_IDEA)
+      .map((x) => x.h);
+    if (!ranked.length || signal.aborted) return;
+    stats.hits += ranked.length;
+
+    // Score the search results before spending anything on verifying them.
+    let verdicts: Map<string, Verdict>;
+    try {
+      const r = await Promise.race([reading, new Promise<null>((res) => setTimeout(() => res(null), 50))]);
+      verdicts = await judge(
+        source,
+        r,
+        ranked.map((h, i) => ({ id: String(i), title: h.title, store: domainOf(h.url), description: h.description.slice(0, 220), idea: thread.query, ideaWhy: thread.why })),
+      );
+    } catch {
+      verdicts = new Map(ranked.map((_, i) => [String(i), { score: MIN_SCORE, why: thread.why, category: kindOf(thread.query) }]));
+    }
+    const shortlist = ranked
+      .map((h, i) => ({ h, v: verdicts.get(String(i)) }))
+      .filter((x): x is { h: Hit; v: Verdict } => !!x.v && x.v.score >= MIN_SCORE)
+      .sort((a, b) => b.v.score - a.v.score);
+    stats.passed += shortlist.length;
+
+    // Verify the best few in parallel, topping up from the shortlist if any fail.
+    let kept = 0;
+    let next = 0;
+    const worker = async () => {
+      while (kept < PER_IDEA_KEEP && next < shortlist.length && !signal.aborted) {
+        const { h, v } = shortlist[next++];
+        const kind = categoryKey(v.category) || kindOf(thread.query);
+        if (!claimUrl(h.url)) continue;
+        if (!reserveKind(kind)) {
+          releaseDomain(h.url);
+          continue;
+        }
+        const gift = await verify(thread, h, v.why || thread.why);
+        if (gift && kept < PER_IDEA_KEEP) {
+          kept++;
+          found++;
+          kinds.push(kind);
+          if (kept === 1) send(gift);
+          else held.push({ gift, after: shown + 6 });
+        } else {
+          releaseDomain(h.url);
+          releaseKind(kind);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: PER_IDEA_KEEP }, worker));
+  };
+
+  let ideaCount = 0;
   await Promise.all(
-    queries.map(async (q) => {
-      let hits: SearchHit[] = [];
+    ideas.map(async (p) => {
+      let threads: Thread[] = [];
       try {
-        hits = await searchWeb(q.query, ctx.meter);
-      } catch (err) {
-        if (isFatal(err)) ctx.fatal = describeError(err);
-        ctx.emit({ type: "search", queryId: q.id, query: q.query, resultCount: 0, candidates: [] });
+        threads = await p;
+      } catch {
         return;
       }
-      ctx.stats.searches++;
-      const ranked = rankCandidates(hits, ctx.seen);
-      ctx.emit({
-        type: "search",
-        queryId: q.id,
-        query: q.query,
-        resultCount: hits.length,
-        candidates: ranked.slice(0, 4).map((h) => ({ url: h.url, title: h.title, domain: domainOf(h.url) })),
-      });
-      const now: SearchHit[] = [];
-      const rest: SearchHit[] = [];
-      for (const h of ranked) {
-        if (now.length < firstPassPerQuery && canSchedule(ctx, h)) now.push(h);
-        else rest.push(h);
-      }
-      leftovers.push({ q, hits: rest });
-      await Promise.all(now.map((h) => verify(ctx, h, q)));
+      ideaCount += threads.length;
+      emit({ type: "status", text: `Searching shops for ${ideaCount} gift ideas` });
+      await Promise.all(threads.map(searchIdea));
     }),
   );
 
-  // Backfill round-robin across queries until we have enough verified gifts.
-  let round = 0;
-  while (ctx.verified.length < target && !ctx.fatal && ctx.scrapes < ctx.maxScrapes && round < 4) {
-    const batch: { h: SearchHit; q: DiscoveryQuery }[] = [];
-    const need = Math.min(target - ctx.verified.length + 2, ctx.maxScrapes - ctx.scrapes);
-    for (const l of leftovers) {
-      if (batch.length >= need) break;
-      while (l.hits.length) {
-        const h = l.hits.shift()!;
-        if (canSchedule(ctx, h)) {
-          batch.push({ h, q: l.q });
-          break;
-        }
-      }
-    }
-    if (!batch.length) break;
-    await Promise.all(batch.map(({ h, q }) => verify(ctx, h, q)));
-    round++;
-  }
+  while (held.length) send(held.shift()!.gift);
+  if (process.env.DEBUG_PIPELINE) console.log("[funnel]", JSON.stringify({ ideas: ideaCount, ...stats, checked, scrapes, found, ms: Date.now() - started }));
+  if (!found && fatal) emit({ type: "error", message: fatal });
+  emit({ type: "done", usedQueries: used, seen: [...seen].slice(-2500), kinds, found, ms: Date.now() - started });
 }
 
-// ---------------------------------------------------------------- curation glue
+// ------------------------------------------------------------------ entry points
 
-function assemble(
-  products: VerifiedProduct[],
-  curated: { sections: ShopSection[]; picks: { productId: string; sectionId: string; connection: string }[] },
-  fallbackSectionId: string,
-): CuratedProduct[] {
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const sectionIds = new Set(curated.sections.map((s) => s.id));
-  const used = new Set<string>();
-  const out: CuratedProduct[] = [];
-  for (const pick of curated.picks) {
-    const p = byId.get(pick.productId);
-    if (!p || used.has(p.id)) continue;
-    used.add(p.id);
-    out.push({
-      ...p,
-      connection: pick.connection,
-      sectionId: sectionIds.has(pick.sectionId) ? pick.sectionId : fallbackSectionId,
-    });
-  }
-  return out;
+export function looksLikeLink(input: string) {
+  return !!parseSpotifyLink(input) || isShortLink(input) || /spotify\.(com|link)|spoti\.fi/i.test(input);
 }
 
-function stripEmpty(sections: ShopSection[], products: CuratedProduct[]) {
-  return sections.filter((s) => products.some((p) => p.sectionId === s.id));
-}
+export async function startHunt(input: string, emit: Emit, signal: AbortSignal) {
+  const source = looksLikeLink(input) ? await readSpotify(input) : sourceFromText(input);
+  emit({ type: "source", source });
+  emit({ type: "status", text: source.trackCount > 1 ? `Listening to ${source.trackCount} songs` : "Listening" });
 
-// ---------------------------------------------------------------- entry points
-
-export async function runWrap(input: WrapInput, emit: Emit) {
-  const started = Date.now();
-  const meter = newMeter();
-
-  // Instant picks from the pre-verified catalog: no API calls, first cards in <1s.
-  if (hasCatalog()) emit({ type: "instant", products: instantPicks(input), basis: "artists" });
-
-  // Research runs in the background for the story; nothing below waits for it.
-  const labels = tasteLabels(input);
-  emit({ type: "status", stage: "research", message: `Context.dev is researching ${labels.slice(0, 3).join(", ")}${labels.length > 3 ? "…" : ""}` });
-  const research = researchMusic(input.artists, input.tracks, input.vibe, meter)
-    .then((universe) => {
-      if (universe.artists.length || universe.sharedThreads.length) emit({ type: "research", universe });
-    })
-    .catch(() => {
-      /* research is decoration now; the pipeline does not depend on it */
-    });
-
-  emit({ type: "status", stage: "dna", message: "Decoding their Gift DNA" });
-  let dna: GiftDNA;
-  let queries: DiscoveryQuery[];
-  try {
-    ({ dna, queries } = await interpretMusic(input, null));
-  } catch (err) {
-    emit({ type: "error", message: `Interpretation failed: ${err instanceof Error ? err.message : "unknown error"}` });
-    return;
-  }
-  emit({ type: "dna", dna });
-  // Re-rank the instant picks with the richer Gift DNA.
-  if (hasCatalog()) emit({ type: "instant", products: instantPicks(input, { dna }), basis: "dna" });
-  emit({ type: "queries", queries });
-
-  emit({ type: "status", stage: "discover", message: `Searching the web for ${queries.length} kinds of gift` });
-  const ctx: DiscoverContext = {
-    input,
-    meter,
-    emit,
-    seen: new Set(),
-    perDomain: new Map(),
-    verified: [],
-    stats: { searches: 0, pagesChecked: 0 },
-    maxScrapes: Number(process.env.MAX_PRODUCT_PAGES ?? 26),
-    scrapes: 0,
-    fatal: null,
-  };
-  await discover(ctx, queries, 14, 3);
-
-  if (!ctx.verified.length) {
-    emit({ type: "error", message: ctx.fatal ?? "No product pages could be verified this time. Try again or nudge the creativity slider." });
-    return;
-  }
-
-  emit({ type: "status", stage: "curate", message: `Wrapping ${ctx.verified.length} verified finds` });
-  let products: CuratedProduct[];
-  let sections: ShopSection[];
-  try {
-    const curated = await curateShop(input, dna, ctx.verified, { min: Math.min(8, ctx.verified.length), max: 15 });
-    sections = curated.sections.length ? curated.sections : [{ id: "all", title: "The haul", blurb: dna.tagline }];
-    products = assemble(ctx.verified, curated, sections[0].id);
-  } catch {
-    sections = [{ id: "all", title: "The haul", blurb: dna.tagline }];
-    products = ctx.verified.slice(0, 15).map((p) => ({ ...p, connection: p.angle, sectionId: "all" }));
-  }
-  if (!products.length) products = ctx.verified.slice(0, 15).map((p) => ({ ...p, connection: p.angle, sectionId: sections[0].id }));
-
-  emit({ type: "shop", shop: { sections: stripEmpty(sections, products), products } });
-  await research; // so its credits land in the stats; it has normally finished long ago
-  emit({
-    type: "done",
-    stats: {
-      contextCalls: meter.calls,
-      credits: meter.credits,
-      searches: ctx.stats.searches,
-      pagesChecked: ctx.stats.pagesChecked,
-      verified: ctx.verified.length,
-      ms: Date.now() - started,
-    },
+  // Research runs alongside everything; it feeds the next rounds of ideas.
+  const research = researchArtists(source).then((notes) => {
+    if (notes) emit({ type: "notes", notes });
   });
+
+  // A fast model gets the first searches going within seconds while the main
+  // model writes the headline and the more considered ideas.
+  const quick = quickIdeas(source);
+  const main = readMusic(source).then((r) => {
+    emit({ type: "reading", reading: r.reading });
+    return r;
+  });
+  // If the main reading fails, the hunt still runs on the quick ideas.
+  const reading = main.then((r) => r.reading).catch(() => null);
+  const mainIdeas = main.then((r) => r.threads);
+
+  await hunt(source, reading, [quick, mainIdeas], [], [], emit, signal);
+  const r = await reading;
+  if (!r) {
+    emit({ type: "reading", reading: { title: source.name, summary: "", tags: [] } });
+  }
+  await Promise.race([research, new Promise((res) => setTimeout(res, 3000))]);
 }
 
-export async function runMore(
-  input: WrapInput,
-  dna: GiftDNA,
-  level: Level,
-  existing: { urls: string[]; queries: string[]; sections: ShopSection[] },
-  emit: Emit,
-) {
-  const started = Date.now();
-  const meter = newMeter();
-  emit({ type: "status", stage: "discover", message: `Hunting for ${level} gifts` });
-
-  let queries: DiscoveryQuery[];
-  try {
-    queries = await planMoreQueries(input, dna, level, existing.queries);
-  } catch (err) {
-    emit({ type: "error", message: err instanceof Error ? err.message : "Could not plan new searches" });
-    return;
-  }
-  emit({ type: "queries", queries });
-
-  const ctx: DiscoverContext = {
-    input,
-    meter,
-    emit,
-    seen: new Set(existing.urls.map(normalizeUrl)),
-    perDomain: new Map(),
-    verified: [],
-    stats: { searches: 0, pagesChecked: 0 },
-    maxScrapes: 10,
-    scrapes: 0,
-    fatal: null,
-  };
-  for (const u of existing.urls) {
-    const d = domainOf(u);
-    ctx.perDomain.set(d, (ctx.perDomain.get(d) ?? 0) + 1);
-  }
-  await discover(ctx, queries, 5, 2);
-
-  if (!ctx.verified.length) {
-    emit({ type: "error", message: ctx.fatal ?? "No new product pages verified at this level. Try again." });
-    return;
-  }
-
-  emit({ type: "status", stage: "curate", message: "Wrapping the new finds" });
-  let products: CuratedProduct[];
-  let sections: ShopSection[] = existing.sections;
-  try {
-    const curated = await curateShop(input, dna, ctx.verified, {
-      min: Math.min(3, ctx.verified.length),
-      max: 6,
-      existingSections: existing.sections,
-    });
-    const known = new Map(existing.sections.map((s) => [s.id, s]));
-    sections = [...existing.sections, ...curated.sections.filter((s) => !known.has(s.id))];
-    products = assemble(ctx.verified, { ...curated, sections }, sections[0]?.id ?? "all");
-  } catch {
-    products = ctx.verified.map((p) => ({ ...p, connection: p.angle, sectionId: sections[0]?.id ?? "all" }));
-  }
-
-  emit({ type: "more", sections, products, level });
-  emit({
-    type: "done",
-    stats: {
-      contextCalls: meter.calls,
-      credits: meter.credits,
-      searches: ctx.stats.searches,
-      pagesChecked: ctx.stats.pagesChecked,
-      verified: ctx.verified.length,
-      ms: Date.now() - started,
-    },
-  });
+export async function continueHunt(ctx: MoreContext, emit: Emit, signal: AbortSignal) {
+  emit({ type: "status", text: "Thinking of more ideas" });
+  await hunt(ctx.source, Promise.resolve(ctx.reading), [moreIdeas(ctx.source, ctx.reading, ctx.notes, ctx.usedQueries, ctx.round)], ctx.seen, ctx.kinds ?? [], emit, signal);
 }

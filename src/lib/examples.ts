@@ -1,66 +1,7 @@
-import type { Currency } from "./types";
-
-export interface Example {
-  id: string;
-  label: string;
-  vibe: string;
-  recipientName: string;
-  artists: string[];
-  tracks: string[];
-  budget: number;
-  currency: Currency;
-  creativity: number;
-  colors: [string, string];
-}
-
-/** Deliberately contrasting inputs for a reliable live demo. */
-export const EXAMPLES: Example[] = [
-  {
-    id: "campfire",
-    label: "Campfire Cathedral",
-    vibe: "Cabin folk, falsetto, woodsmoke",
-    recipientName: "Maya",
-    artists: ["Bon Iver", "Hozier", "Phoebe Bridgers", "Fleet Foxes", "Sufjan Stevens"],
-    tracks: ["Holocene", "Work Song", "Motion Sickness", "Mykonos"],
-    budget: 60,
-    currency: "GBP",
-    creativity: 30,
-    colors: ["#d97a3a", "#2f4a32"],
-  },
-  {
-    id: "warehouse",
-    label: "4AM Warehouse",
-    vibe: "IDM, breakbeat, strobe light",
-    recipientName: "Theo",
-    artists: ["Aphex Twin", "Bicep", "Four Tet", "Burial", "Jamie xx"],
-    tracks: ["Windowlicker", "Glue", "Archangel", "Gosh"],
-    budget: 120,
-    currency: "GBP",
-    creativity: 65,
-    colors: ["#3de0ff", "#111111"],
-  },
-  {
-    id: "velvet",
-    label: "Smoke & Velvet",
-    vibe: "Jazz, neo-soul, late night",
-    recipientName: "June",
-    artists: ["Nina Simone", "Bill Evans", "D'Angelo", "Erykah Badu", "Miles Davis"],
-    tracks: ["Feeling Good", "Waltz for Debby", "Untitled (How Does It Feel)", "So What"],
-    budget: 80,
-    currency: "USD",
-    creativity: 40,
-    colors: ["#8a1c2b", "#e8c07a"],
-  },
-  {
-    id: "glitter",
-    label: "Glitter Overload",
-    vibe: "Hyperpop, chrome, chaos",
-    recipientName: "Robin",
-    artists: ["Charli xcx", "SOPHIE", "100 gecs", "Caroline Polachek"],
-    tracks: ["360", "Immaterial", "money machine", "So Hot You're Hurting My Feelings"],
-    budget: 50,
-    currency: "USD",
-    creativity: 90,
-    colors: ["#ff3df0", "#c8ff3d"],
-  },
+// Public Spotify editorial playlists, picked to show how different the results get.
+export const EXAMPLES = [
+  { name: "Indie's Top 50", url: "https://open.spotify.com/playlist/37i9dQZF1DX2Nc3B70tvx0", cover: "https://image-cdn-fa.spotifycdn.com/image/ab67706f0000000359914882ef28aed63d2109e5" },
+  { name: "Rock Classics", url: "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U", cover: "https://image-cdn-fa.spotifycdn.com/image/ab67706f00000003694bf33281695f3b7542a09a" },
+  { name: "lofi beats", url: "https://open.spotify.com/playlist/37i9dQZF1DWWQRwui0ExPn", cover: "https://image-cdn-fa.spotifycdn.com/image/ab67706f00000003266beb50b0032b0f140a749e" },
+  { name: "Coffee Table Jazz", url: "https://open.spotify.com/playlist/37i9dQZF1DWVqfgj8NZEp1", cover: "https://image-cdn-fa.spotifycdn.com/image/ab67706f000000031552736d6a00ef0a51532d0c" },
 ];

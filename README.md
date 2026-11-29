@@ -1,28 +1,53 @@
 # Spotify Wrapped Wrapped
 
-> You know what they listen to. Now know what to get them.
+> Turn their playlist into the perfect gift.
 
-**An independent, unofficial hackathon project. It is not affiliated with, endorsed by, or sponsored by Spotify.**
+**An independent, unofficial project. Not affiliated with, endorsed by, or sponsored by Spotify.**
 
-Spotify Wrapped tells you what someone listened to. Spotify Wrapped Wrapped tells you what to wrap for them. Give it someone's musical taste and it:
+Paste a Spotify playlist someone loves. The app reads the music, works out the world it lives in, and fills an endless feed with real, in-stock gifts from independent shops, each with one line on why it fits *their* music.
 
-1. **Researches the music** with Context.dev Answers: genres, eras, influences, movements, visual aesthetics, imagery and places, with source URLs.
-2. **Decodes their Gift DNA** with an OpenAI model using Structured Outputs. This is an aesthetic reading (materials, textures, eras, places, rituals, colours) plus a full shop theme: layout, fonts, palette and shapes.
-3. **Discovers products live** with Context.dev Search. It runs 8 concurrent product searches, mixed by the creativity slider from *familiar* to *unhinged*.
-4. **Verifies every product** by scraping its real page with Context.dev Scrape (`formats.product`). Name, images, price, currency and availability all come from the retailer's page. Anything that isn't a real product page, is out of stock, is artist merch, or is over budget gets rejected, and you can watch that happen.
-5. **Curates a personalised shop.** The model may only reference verified product IDs, so it cannot invent products, prices, images or links. It writes the connection between each object and the music.
-6. **Reveals it all** in an animated, Wrapped-style story, then a gift box you tap open. Each shop gets its own visual identity: *editorial*, *brutalist*, *collage*, *gallery* or *rave* layouts, 8 display fonts, and a palette generated from the music.
+## The flow
 
-Moving the **creativity slider** in the shop re-filters the products. If there aren't enough at the new level, it runs new live Context.dev searches for that level.
+1. **Paste a link.** Playlist, album, artist or song, including `spotify.link` share links. No link? Type a few artists.
+2. **We read the music.** The playlist's cover, artists and songs appear instantly; a headline for its aesthetic follows a few seconds later.
+3. **Scroll.** Gifts stream in from about 10 seconds. Scroll down and it keeps finding more, with fresh ideas each round. Filter by budget, click any card to buy it on the shop's own site.
 
-## Spotify data: what we do and don't do
+That's the whole product: no accounts, no settings, no checkout.
 
-We checked Spotify's current platform rules before building:
+## How it works
 
-- Spotify's [Developer Policy](https://developer.spotify.com/policy) prohibits using Spotify content "to train a machine learning or AI model or otherwise ingest Spotify Content into a machine learning or AI model".
-- Since the [February 2026 Web API changes](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide), Development Mode apps can only read the items of playlists the signed-in user owns or collaborates on. Someone else's playlist only returns metadata.
+```
+POST /api/gifts {input}             → NDJSON stream
+  1. Spotify       public embed page → name, cover colour, every track + artist (no login, no Web API)
+  2. OpenAI ×2     in parallel:  fast model → 10 quick ideas (searching starts in ~3s)
+                                 main model → aesthetic headline + 20 considered ideas
+     Context.dev   web.answers (background) → the artists' visual world, used for later rounds
+  3. per idea      Context.dev web.search "<idea> inurl:products"
+                   → fast model scores the results from title + snippet (only good ones go on)
+                   → verify the best on the shop's own page:
+                       Shopify product JSON (free, ~100ms) or Context.dev web.scrape (formats.product)
+                   → stream each verified gift the moment it's confirmed
 
-So **the app never calls the Spotify Web API and never sends Spotify data to an AI model.** When you paste a playlist link, it renders Spotify's official embed player so you can look through the playlist, and you type in the artists or songs you see, or just describe the vibe ("90s shoegaze, rainy-day jazz"). No artist name is required: a song or a description is enough, and the research step finds representative artists itself. This manual input is the main path, not a fallback.
+POST /api/gifts {more: context}     → another round of 24 fresh ideas (stateless: the browser sends
+                                      back what's been seen so nothing repeats)
+```
+
+| File | |
+| --- | --- |
+| `src/lib/spotify.ts` | Parses any Spotify link and reads the public embed page |
+| `src/lib/llm.ts` | OpenAI Structured Outputs: quick ideas, the reading, more ideas, the judge |
+| `src/lib/contextdev.ts` | Context.dev search, background research, product scraping |
+| `src/lib/shopify.ts` | Free verification via Shopify's product JSON; backs off on 429 |
+| `src/lib/pipeline.ts` | The hunt: search → judge → verify → stream, with variety rules |
+| `src/components/Landing.tsx` | Full-screen landing |
+| `src/components/Results.tsx`, `GiftGrid.tsx` | Results header, infinite masonry feed, budget filter |
+
+### Keeping the feed good
+
+- **Verified, not invented.** Every gift is a real product page that was checked just now: in stock, priced, with an image. The model never makes up products, it only scores ones we found.
+- **Judged before paying.** Search results are scored first, so only promising pages are verified (about half the scraping of verify-then-judge).
+- **Varied.** At most 2 gifts per idea, 1 per shop per round, 2 of any kind of object per round and 4 across the whole feed (the judge names each product's category), duplicate products across shops are merged, and an idea's second pick is held back so similar things never sit side by side.
+- **Giftable.** No music merch, records, headphones, gift cards, spare parts, wholesale lots or downloads; prices between about $8 and $260; shops pricing in major currencies only.
 
 ## Quick start
 
@@ -32,65 +57,33 @@ cp .env.example .env.local   # add CONTEXT_DEV_API_KEY and OPENAI_API_KEY
 npm run dev                  # http://localhost:3000
 ```
 
-Production:
+| Variable | | Default |
+| --- | --- | --- |
+| `CONTEXT_DEV_API_KEY` | required | |
+| `OPENAI_API_KEY` | required | |
+| `OPENAI_MODEL` | reads the music, writes ideas (low reasoning) | `gpt-6.1-terra` |
+| `OPENAI_FAST_MODEL` | quick ideas + judging (no reasoning) | `gpt-5.4-mini` |
+| `CONTEXT_DEV_CONCURRENCY` | parallel Context.dev calls | `20` |
+| `SCRAPE_BUDGET` | max pages scraped per round | `120` |
+| `DEBUG_PIPELINE` | log call timings and the funnel | off |
+
+### Deploy
+
+Live at **https://spotify.darraghevanson.com** (Vercel Hobby, project `spotify-wrapped-wrapped`; DNS is a CNAME in Cloudflare). The API keys live in the Vercel project's environment variables. To ship a change:
 
 ```bash
-npm run build && npm start
+npx vercel deploy --prod      # on Windows PowerShell: npx.cmd vercel deploy --prod
 ```
 
-### Environment
+**Spend limits** (per visitor, in memory, best effort): 10 new searches and 30 "more" rounds per hour, and 4 rounds per playlist. Tune with `SEARCHES_PER_HOUR`, `MORE_ROUNDS_PER_HOUR` and `MORE_ROUNDS_PER_SEARCH`.
 
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `CONTEXT_DEV_API_KEY` | yes | [context.dev](https://context.dev/dashboard) |
-| `OPENAI_API_KEY` | yes | [platform.openai.com](https://platform.openai.com/api-keys) |
-| `OPENAI_MODEL` | no | Default `gpt-6.2-sol` |
-| `OPENAI_REASONING_EFFORT` | no | `low` (default), `medium` or `high` |
-| `CONTEXT_DEV_MAX_CONCURRENCY` | no | Default 5; match your plan |
-| `MAX_PRODUCT_PAGES` | no | Product pages verified per wrap (default 26) |
-| `CONTEXT_DEV_DISK_CACHE` | no | `1` caches real API responses in `.cache/` |
+**Model costs are capped in code:** only `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano` and `gpt-6-luna` can be used, reasoning never goes above "low", and each call is limited to 6,000 output tokens. Pricier models set in the environment are ignored.
 
-## Speed: instant picks + parallel research
+**Cost per round:** roughly 25–30 searches and 30–60 product scrapes, so about 120–180 Context.dev credits, plus a handful of small OpenAI calls. Responses are cached in memory, so repeating a playlist is fast and cheap.
 
-- **Instant picks.** `data/catalog.json` holds products that were scraped and verified with Context.dev ahead of time. When a wrap starts, a rule-based matcher (`src/lib/instant.ts`) turns the artists into a weighted vibe profile, scores every catalog product (vibe cosine similarity plus budget fit) and picks 6 varied ones. This takes a few milliseconds and makes no API calls. Once the Gift DNA arrives, the picks are re-ranked with it, and they're added to the shop as an "Instant picks" section.
-- **Parallel research.** Context.dev Answers now runs in the background. The Gift DNA step no longer waits for it, which saves up to ~30 s before searching starts. If research is slow, the "musical universe" slide falls back to the Gift DNA.
-- **Rebuild the catalog** with `npm run catalog` (resumable; about 3 credits per product). Use `--per 4`, `--country GB` and `--only cosy,vintage` to tune it.
+## Notes
 
-## Demo tips
-
-- Four **contrasting examples** sit on the landing page: Campfire Cathedral (indie folk), 4AM Warehouse (IDM and electronic), Smoke & Velvet (jazz and neo-soul) and Glitter Overload (hyperpop). They produce very different shops.
-- A full wrap takes about 60–100 seconds and roughly 16–32 Context.dev calls (about 30–70 credits). The reveal story is paced by the real pipeline events.
-- Responses are cached in memory, so a second run of the same example is near-instant. For a demo, run each example once beforehand with `CONTEXT_DEV_DISK_CACHE=1`. The cache only ever holds real API responses; nothing is fabricated.
-- On Context.dev's Free plan (10 requests/minute), a wrap is slower. The SDK retries on `429` and honours `Retry-After`.
-
-## How it works
-
-```
-Browser ──POST /api/wrap──▶ Next.js route (Node) ──NDJSON stream──▶ Browser
-                              │
-                              ├─ Context.dev  POST /v1/web/answers   (fast mode, sourced research)
-                              ├─ OpenAI       Responses API + zodTextFormat (Gift DNA, theme, 8 queries)
-                              ├─ Context.dev  POST /v1/web/search    × 8 concurrent ("… inurl:products")
-                              ├─ Context.dev  POST /v1/web/scrape    × ≤26 (formats.product, buyer's country)
-                              └─ OpenAI       Responses API + zodTextFormat (curation, by verified ID only)
-
-POST /api/more  → new queries for one creativity level → search → verify → curate → merge into the shop
-```
-
-| Path | What it does |
-| --- | --- |
-| `src/lib/contextdev.ts` | Context.dev client: research, search, product verification, concurrency limiter, domain filtering |
-| `src/lib/llm.ts` | OpenAI Structured Outputs: Gift DNA, query planning, curation, palette contrast safety |
-| `src/lib/pipeline.ts` | Orchestration: concurrent searches, candidate ranking, verification, backfill, streaming events |
-| `src/components/Reveal.tsx` | Wrapped-style story: universe, aesthetic, Gift DNA, live discovery, gift box |
-| `src/components/Shop.tsx`, `ProductCard.tsx` | Themed shop in five layouts, with the creativity slider |
-
-Stack: Next.js 16 (App Router), TypeScript, Tailwind CSS 4, Framer Motion, the `context.dev` SDK, the `openai` SDK and Zod.
-
-No accounts, payments or database. All purchases happen on the original retailers' sites, and we earn no commission.
-
-## Honesty notes
-
-- Products, images and prices come from the retailer pages that Context.dev scraped at discovery time. Prices can change, so check the retailer before buying.
-- Gift DNA is a playful aesthetic interpretation of music. It isn't a claim about anyone's personality.
-- Spotify and Spotify Wrapped are trademarks of Spotify AB. The landing-page logo (`public/logo.webp`) is our own illustration, not an official Spotify asset, but it does spell out "Spotify Wrapped" and uses a sound-wave mark in the style of Spotify's logo. Swap it out before any use beyond this hackathon.
+- The main model sees every song (title and artists) and every artist weighted by how often they appear. Spotify's embed page lists at most 100 tracks, so longer playlists are read from their first 100.
+- Reading playlists uses Spotify's public embed page (what the official embed player loads), not the Web API, so it works for any public playlist without login. Spotify's Developer Terms restrict feeding Spotify content into AI models; the app sends artist names and song titles to OpenAI to generate ideas. Review that against your intended use before launching publicly.
+- `public/logo.webp` is our own illustration, but it spells out "Spotify Wrapped" and uses a Spotify-style sound-wave mark. Swap it before any public or commercial use.
+- Prices and stock come from each shop's page at the moment of discovery and can change. We earn no commission.

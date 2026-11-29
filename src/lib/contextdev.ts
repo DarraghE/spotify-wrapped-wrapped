@@ -1,327 +1,177 @@
 import "server-only";
 import ContextDev from "context.dev";
-import { cached } from "./cache";
-import { createLimiter } from "./limiter";
-import type { Currency, MusicalUniverse } from "./types";
+import type { Source } from "./types";
+import { cached, domainOf, limiter } from "./util";
 
 /**
- * All Context.dev traffic lives here. Endpoints used (per docs.context.dev):
- *  - POST /v1/web/answers  -> client.web.answers   (cultural research, sourced)
- *  - POST /v1/web/search   -> client.web.search    (product discovery)
- *  - POST /v1/web/scrape   -> client.web.scrape    (formats.product: verify + extract)
+ * Context.dev does the web work:
+ *  - web.search: finds product pages for each gift idea
+ *  - web.answers: researches the artists' visual world in the background
+ *  - web.scrape (formats.product): verifies product pages that aren't Shopify stores
  */
 
 let client: ContextDev | null = null;
-function getClient() {
-  if (!process.env.CONTEXT_DEV_API_KEY) {
-    throw new Error("CONTEXT_DEV_API_KEY is not set. Add it to .env.local (see .env.example).");
-  }
-  if (!client) {
-    client = new ContextDev({
-      apiKey: process.env.CONTEXT_DEV_API_KEY,
-      timeout: 70_000,
-      // The SDK retries 408/429/5xx and honours Retry-After, which matters on
-      // the Free plan's 10 requests/minute limit.
-      maxRetries: 3,
-    });
-  }
+function ctx() {
+  if (!process.env.CONTEXT_DEV_API_KEY) throw new Error("CONTEXT_DEV_API_KEY is not set (see .env.example).");
+  client ??= new ContextDev({ apiKey: process.env.CONTEXT_DEV_API_KEY, timeout: 45_000, maxRetries: 2 });
   return client;
 }
 
-// Shared across concurrent requests in this process: stays inside the plan's
-// concurrency limit instead of tripping 429s.
-const limit = createLimiter(Math.max(1, Number(process.env.CONTEXT_DEV_MAX_CONCURRENCY ?? 5)));
-
-export interface CallMeter {
-  calls: number;
-  credits: number;
+const limit = limiter(Math.max(1, Number(process.env.CONTEXT_DEV_CONCURRENCY ?? 20)));
+const TAGS = ["gift-finder"];
+const DEBUG = !!process.env.DEBUG_PIPELINE;
+async function timed<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  if (!DEBUG) return fn();
+  const t = Date.now();
+  try {
+    const v = await fn();
+    console.log(`[ctx] ${label} ok ${Date.now() - t}ms`);
+    return v;
+  } catch (e) {
+    console.log(`[ctx] ${label} FAIL ${Date.now() - t}ms ${(e as Error).message?.slice(0, 80)}`);
+    throw e;
+  }
 }
 
-export function newMeter(): CallMeter {
-  return { calls: 0, credits: 0 };
-}
-
-function meterAdd(meter: CallMeter, hit: boolean, credits: number | undefined) {
-  if (hit) return;
-  meter.calls += 1;
-  meter.credits += credits ?? 0;
-}
-
-const TAGS = ["spotify-wrapped-wrapped"];
-
-export const EXCLUDED_DOMAINS = [
-  "spotify.com",
-  "youtube.com",
-  "reddit.com",
-  "pinterest.com",
-  "pinterest.co.uk",
-  "instagram.com",
-  "tiktok.com",
-  "facebook.com",
-  "x.com",
-  "twitter.com",
-  "wikipedia.org",
-  "quora.com",
-  "medium.com",
-  "genius.com",
-  "bandcamp.com",
-  "discogs.com",
-  "last.fm",
-  "music.apple.com",
-  "soundcloud.com",
-  "amazon.com",
-  "amazon.co.uk",
-  "amazon.de",
-  "ebay.com",
-  "ebay.co.uk",
-  "aliexpress.com",
-  "temu.com",
-  "shein.com",
-  "made-in-china.com",
-  "alibaba.com",
-  "dhgate.com",
-  "faire.com",
-  "superiorpromos.com",
-  "discountmugs.com",
-  "ecobranders.com",
-  "4imprint.com",
-  "lyst.co.uk",
-  "lyst.com",
-  "editorialist.com",
-  "farfetch.com",
-  "walmart.com",
-  "target.com",
-  "tjmaxx.tjx.com",
-  "stackexchange.com",
+/** Marketplaces, social sites and music services: not where we want to send people. */
+const BLOCKED = [
+  "spotify.com", "youtube.com", "reddit.com", "pinterest.", "instagram.com", "tiktok.com", "facebook.com",
+  "x.com", "twitter.com", "wikipedia.org", "quora.com", "medium.com", "genius.com", "bandcamp.com",
+  "discogs.com", "last.fm", "apple.com", "soundcloud.com", "amazon.", "ebay.", "aliexpress.", "temu.com",
+  "shein.", "alibaba.com", "dhgate.com", "made-in-china.com", "faire.com", "walmart.com", "target.com",
+  "etsy.com", "lyst.", "farfetch.com", "editorialist.com", "wish.com", "4imprint.", "vistaprint.",
+  "redbubble.com", "teepublic.com", "zazzle.", "cafepress.", "spreadshirt.", "society6.com", "printful.com",
+  "stackexchange.com", "fineartamerica.com", "pixels.com", "displate.com", "ewshopping.com", "desertcart.", "ubuy.", "fruugo.", "onbuy.com", "joom.com", "banggood.com", "lightinthebox.com", "dhgate.", "tradeindia.com", "indiamart.com", "made-in-china.", "github.com", "linkedin.com", "tumblr.com", "wordpress.com", "blogspot.com",
 ];
 
-export function isExcluded(host: string) {
-  const h = host.replace(/^www\./, "").toLowerCase();
-  return EXCLUDED_DOMAINS.some((d) => h === d || h.endsWith("." + d)) || /(^|\.)(amazon|ebay)\./.test(h);
+export function isBlocked(domain: string) {
+  return BLOCKED.some((b) => (b.endsWith(".") ? domain.startsWith(b) || domain.includes("." + b) : domain === b || domain.endsWith("." + b)));
 }
 
-export function countryFor(currency: Currency) {
-  return ({ GBP: "gb", USD: "us", EUR: "ie", CAD: "ca", AUD: "au" } as const)[currency];
-}
-
-// ---------------------------------------------------------------- research
-
-const RESEARCH_SHAPE = {
-  artists: [
-    {
-      name: "",
-      genres: [""],
-      era: "",
-      influences: [""],
-      movements: [""],
-      visual_aesthetic: "",
-      imagery: [""],
-      places: [""],
-    },
-  ],
-  shared_threads: [""],
-};
-
-type ResearchJson = {
-  artists?: {
-    name?: string;
-    genres?: string[];
-    era?: string;
-    influences?: string[];
-    movements?: string[];
-    visual_aesthetic?: string;
-    imagery?: string[];
-    places?: string[];
-  }[];
-  shared_threads?: string[];
-};
-
-const strs = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((s) => s.trim()) : [];
-
-export async function researchMusic(
-  artists: string[],
-  tracks: string[],
-  vibe: string | undefined,
-  meter: CallMeter,
-): Promise<MusicalUniverse> {
-  const focus = artists.slice(0, 8);
-  const trackLine = tracks.length ? ` Songs they love include: ${tracks.slice(0, 10).join("; ")}.` : "";
-  const vibeLine = vibe ? ` Their taste in their own words: ${vibe}.` : "";
-  // Without artist names, ask for the artists behind the songs, or the most
-  // representative artists of the described taste, and research those.
-  const subject = focus.length
-    ? `Research the music of these artists: ${focus.join(", ")}.${trackLine}${vibeLine} `
-    : `Someone's music taste is described below.${trackLine}${vibeLine} ` +
-      `Identify 3-6 artists who best represent this taste (the artists of the songs listed, if any) and research their music. `;
-  const task =
-    subject +
-    `For each artist give their genres, era, key artistic influences, the cultural or musical movements they belong to, ` +
-    `their visual aesthetic (album artwork, photography, fashion, stage design), recurring imagery and motifs in their work, ` +
-    `and places strongly associated with them or their sound. Then list the aesthetic and cultural threads the artists share. ` +
-    `Use short phrases. Only include facts supported by sources.`;
-
-  const { value, hit } = await cached("answers", { focus, tracks: tracks.slice(0, 10), vibe: vibe ?? "" }, () =>
-    limit(() =>
-      getClient().web.answers({
-        mode: "fast",
-        task,
-        json_format: RESEARCH_SHAPE,
-        timeoutOpts: { milliseconds: 30_000, behavior: "return-partial" },
-        tags: TAGS,
-      }),
-    ),
-  );
-  meterAdd(meter, hit, value.key_metadata?.credits_consumed);
-
-  const json = (value.json_content ?? {}) as ResearchJson;
-  return {
-    artists: (json.artists ?? [])
-      .filter((a) => a && typeof a.name === "string" && a.name)
-      .map((a) => ({
-        name: a.name!.trim(),
-        genres: strs(a.genres),
-        era: typeof a.era === "string" ? a.era : "",
-        influences: strs(a.influences),
-        movements: strs(a.movements),
-        visualAesthetic: typeof a.visual_aesthetic === "string" ? a.visual_aesthetic : "",
-        imagery: strs(a.imagery),
-        places: strs(a.places),
-      })),
-    sharedThreads: strs(json.shared_threads),
-    sources: strs(value.sources).slice(0, 24),
-    partial: Boolean(value.partial),
-  };
-}
-
-// ---------------------------------------------------------------- search
-
-export interface SearchHit {
+export interface Hit {
   url: string;
   title: string;
   description: string;
   relevance: "high" | "medium" | "low";
 }
 
-export async function searchWeb(query: string, meter: CallMeter): Promise<SearchHit[]> {
-  // `inurl:products` steers results towards individual product pages on
-  // independent (largely Shopify-powered) stores. Domain filtering happens
-  // locally: in testing, excludeDomains/country filters starved the results.
+export async function searchProducts(query: string): Promise<Hit[]> {
   const params = {
+    // `inurl:products` steers results to individual product pages, mostly on
+    // independent Shopify stores, which we can then verify for free.
     query: `${query} inurl:products`,
     numResults: 20,
     languages: ["en" as const],
-    descriptionMaxCharacters: 280,
-    timeoutOpts: { milliseconds: 25_000, behavior: "return-partial" as const },
+    descriptionMaxCharacters: 200,
+    timeoutOpts: { milliseconds: 20_000, behavior: "return-partial" as const },
     tags: TAGS,
   };
-  const { value, hit } = await cached("search", params, () => limit(() => getClient().web.search(params)));
-  meterAdd(meter, hit, value.key_metadata?.credits_consumed);
-  return (value.results ?? [])
-    .filter((r) => {
-      try {
-        return !isExcluded(new URL(r.url).hostname);
-      } catch {
-        return false;
-      }
-    })
-    .map((r) => ({ url: cleanUrl(r.url), title: r.title, description: r.description, relevance: r.relevance }));
+  const res = await cached(`search:${params.query}`, 24 * 3600_000, () => limit(() => timed("search", () => ctx().web.search(params))));
+  return (res.results ?? [])
+    .filter((r) => r.url && !isBlocked(domainOf(r.url)))
+    .map((r) => ({ url: stripTracking(r.url), title: r.title ?? "", description: r.description ?? "", relevance: r.relevance }));
 }
 
-/** Drops tracking parameters (srsltid, utm_*) so links and caching stay clean. */
-export function cleanUrl(url: string) {
+function stripTracking(url: string) {
   try {
     const u = new URL(url);
     for (const k of [...u.searchParams.keys()]) {
-      if (k === "srsltid" || k.startsWith("utm_") || k === "gclid") u.searchParams.delete(k);
+      if (/^(srsltid|utm_|gclid|fbclid|_pos|_sid|_ss|_psq|_v)/.test(k)) u.searchParams.delete(k);
     }
+    u.hash = "";
     return u.toString();
   } catch {
     return url;
   }
 }
 
-// ---------------------------------------------------------------- product verification
-
-export interface ScrapedProduct {
-  name: string;
-  brand: string | null;
-  description: string | null;
-  price: number | null;
-  currency: string | null;
-  availability: string | null;
-  images: string[];
-}
-
-export type ScrapeOutcome =
-  | { ok: true; product: ScrapedProduct }
-  | { ok: false; reason: string };
-
-export async function scrapeProduct(url: string, currency: Currency, meter: CallMeter): Promise<ScrapeOutcome> {
+/** Background research: what these artists' world looks and feels like, from sourced web answers. */
+export async function researchArtists(source: Source): Promise<string | null> {
+  const names = source.artists.slice(0, 8).map((a) => a.name);
+  if (!names.length) return null;
+  const task =
+    `For each of these artists: ${names.join(", ")}. ` +
+    `Describe in short phrases the visual and cultural world around their music: album artwork style, fashion and stage look, ` +
+    `recurring imagery and motifs in lyrics and videos, places, eras, scenes or subcultures they belong to, and everyday objects or rituals fans associate with them. ` +
+    `Only include things supported by sources. Skip artists you can't find.`;
+  const shape = { artists: [{ name: "", look: "", imagery: [""], places: [""], scenes: [""], objects: [""] }] };
   try {
-    const { value, hit } = await cached("product", { url, currency }, () =>
+    const res = await cached(`answers:${names.join("|").toLowerCase()}`, 7 * 24 * 3600_000, () =>
       limit(() =>
-        getClient().web.scrape({
-          url,
-          formats: { product: true },
-          productParams: { dedupeImages: true },
-          // Fetch from the buyer's country so prices come back in their currency.
-          sharedParams: { country: countryFor(currency).toUpperCase() },
-          timeoutOpts: { milliseconds: 25_000, behavior: "fail" },
+        ctx().web.answers({
+          mode: "fast",
+          task,
+          json_format: shape,
+          timeoutOpts: { milliseconds: 30_000, behavior: "return-partial" },
           tags: TAGS,
         }),
       ),
     );
-    meterAdd(meter, hit, value.key_metadata?.credits_consumed);
+    const json = res.json_content as { artists?: { name?: string; look?: string; imagery?: string[]; places?: string[]; scenes?: string[]; objects?: string[] }[] } | null;
+    const lines = (json?.artists ?? [])
+      .filter((a) => a?.name)
+      .map((a) => {
+        const bits = [a.look, ...(a.imagery ?? []), ...(a.places ?? []), ...(a.scenes ?? []), ...(a.objects ?? [])]
+          .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+          .slice(0, 12);
+        return bits.length ? `${a.name}: ${bits.join("; ")}` : null;
+      })
+      .filter(Boolean);
+    return lines.length ? lines.join("\n").slice(0, 3500) : null;
+  } catch {
+    return null;
+  }
+}
 
-    const out = value.product;
-    if (!out?.success || !out.data) {
-      return { ok: false, reason: out?.message ? shorten(out.message) : "Page could not be read" };
-    }
-    if (!out.data.isProductPage || !out.data.product) return { ok: false, reason: "Not a product page" };
-    const p = out.data.product;
-    const images = [p.imageUrl, ...(p.images ?? [])].filter(
-      (u, i, all): u is string => typeof u === "string" && /^https?:\/\//i.test(u) && all.indexOf(u) === i,
+export interface ScrapedProduct {
+  title: string;
+  brand: string | null;
+  siteName: string | null;
+  price: number | null;
+  currency: string | null;
+  images: string[];
+}
+
+/** Verifies a non-Shopify product page by reading it with Context.dev. */
+export async function scrapeProduct(url: string): Promise<ScrapedProduct | null> {
+  try {
+    const res = await cached(`scrape:${url}`, 6 * 3600_000, () =>
+      limit(() => timed("scrape", () =>
+        ctx().web.scrape({
+          url,
+          formats: { product: true },
+          productParams: { dedupeImages: true },
+          timeoutOpts: { milliseconds: 20_000, behavior: "fail" },
+          tags: TAGS,
+        })),
+      ),
     );
-    if (!p.name?.trim()) return { ok: false, reason: "No product name on page" };
-    if (!images.length) return { ok: false, reason: "No product image on page" };
-    if (p.availability === "out_of_stock" || p.availability === "discontinued") {
-      return { ok: false, reason: p.availability === "discontinued" ? "Discontinued" : "Out of stock" };
-    }
+    const d = res.product?.data;
+    if (!res.product?.success || !d?.isProductPage || !d.product) return null;
+    const p = d.product;
+    if (p.availability === "out_of_stock" || p.availability === "discontinued") return null;
+    const images = [p.imageUrl, ...(p.images ?? [])].filter(
+      (u, i, all): u is string => typeof u === "string" && /^https?:\/\//.test(u) && all.indexOf(u) === i,
+    );
+    if (!p.name?.trim() || !images.length) return null;
     return {
-      ok: true,
-      product: {
-        name: p.name.trim(),
-        brand: p.brand,
-        description: p.description,
-        price: typeof p.price === "number" && p.price > 0 ? p.price : null,
-        currency: p.currency,
-        availability: p.availability,
-        images: images.slice(0, 4),
-      },
+      title: p.name.trim(),
+      brand: p.brand ?? null,
+      siteName: res.metadata?.siteName?.trim() || null,
+      price: typeof p.price === "number" && p.price > 0 ? p.price : null,
+      currency: p.currency ?? null,
+      images: images.slice(0, 2),
     };
-  } catch (err) {
-    return { ok: false, reason: describeError(err) };
+  } catch {
+    return null;
   }
 }
 
-function shorten(s: string) {
-  return s.length > 90 ? s.slice(0, 87) + "…" : s;
-}
-
-export function describeError(err: unknown): string {
+export function contextErrorMessage(err: unknown): string | null {
   if (err instanceof ContextDev.APIError) {
-    const payload = err.error as { error_code?: string; message?: string } | undefined;
-    if (payload?.error_code === "USAGE_EXCEEDED" || err.status === 402) {
-      return "Context.dev credits exhausted (402 USAGE_EXCEEDED)";
-    }
-    if (err.status === 401) return "Context.dev API key rejected (401)";
-    if (err.status === 429) return "Context.dev rate limit reached (429)";
-    return shorten(`Context.dev ${err.status ?? ""} ${payload?.message ?? err.message}`.trim());
+    if (err.status === 401) return "The Context.dev API key was rejected.";
+    if (err.status === 402) return "Context.dev credits have run out.";
+    if (err.status === 429) return "Context.dev is rate limiting us. Try again in a minute.";
   }
-  return err instanceof Error ? shorten(err.message) : "Unknown error";
-}
-
-export function isFatal(err: unknown) {
-  return err instanceof ContextDev.APIError && (err.status === 401 || err.status === 402);
+  return null;
 }
