@@ -2,7 +2,7 @@ import { z } from "zod";
 import { continueHunt, startHunt } from "@/lib/pipeline";
 import { clientKey, LIMITS, take } from "@/lib/ratelimit";
 import { SourceError } from "@/lib/spotify";
-import type { MoreContext, StreamEvent } from "@/lib/types";
+import { MAX_GIFTS, type MoreContext, type StreamEvent } from "@/lib/types";
 
 export const maxDuration = 300;
 
@@ -29,6 +29,7 @@ const BodyZ = z.union([
       usedQueries: z.array(z.string().max(120)).max(400),
       seen: z.array(z.string().max(600)).max(4000),
       kinds: z.array(z.string().max(60)).max(1000).default([]),
+      shown: z.number().int().min(0).max(10_000).default(0),
       round: z.number().int().min(1).max(50),
     }),
   }),
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
 
   // Spend limits: a few searches per visitor per hour, and a handful of extra rounds per playlist.
   const who = clientKey(req);
-  if ("more" in body && body.more.round > LIMITS.moreRoundsPerSearch) {
+  if ("more" in body && (body.more.round > LIMITS.moreRoundsPerSearch || body.more.shown >= MAX_GIFTS)) {
     return Response.json({ error: "That's all the gifts for this playlist. Try another one!" }, { status: 429 });
   }
   const wait = "input" in body ? take(`s:${who}`, LIMITS.searchesPerHour) : take(`m:${who}`, LIMITS.moreRoundsPerHour);

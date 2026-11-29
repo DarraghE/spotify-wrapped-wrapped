@@ -1,5 +1,8 @@
 // Shared between the server pipeline and the browser.
 
+/** Most gifts shown for one playlist, across every round. */
+export const MAX_GIFTS = 70;
+
 /** What we read from the Spotify link (public embed data). */
 export interface Source {
   kind: "playlist" | "album" | "artist" | "track" | "text";
@@ -60,6 +63,8 @@ export interface MoreContext {
   seen: string[];
   /** Kinds of object already shown, so the feed stays varied. */
   kinds: string[];
+  /** Gifts already shown for this playlist, so the server can stop at MAX_GIFTS. */
+  shown: number;
   round: number;
 }
 

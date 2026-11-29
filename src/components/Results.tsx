@@ -4,7 +4,7 @@ import GiftGrid from "./GiftGrid";
 import { PixelStars, PixelZig, RainbowRibbon } from "./Art";
 import { detectInput, stream, themeFrom } from "@/lib/client";
 import { currencyForLocale, currencySymbol, toCurrency } from "@/lib/money";
-import type { Gift, Reading, Source, StreamEvent } from "@/lib/types";
+import { MAX_GIFTS, type Gift, type Reading, type Source, type StreamEvent } from "@/lib/types";
 
 // Matches the server limit: the first round plus 3 more per playlist.
 const MAX_ROUNDS = 4;
@@ -53,7 +53,8 @@ export default function Results({ query, onSearch, onHome }: { query: string; on
           setStatus(e.text);
           break;
         case "gifts": {
-          const fresh = e.gifts.filter((g) => !ids.current.has(g.id));
+          const room = MAX_GIFTS - ids.current.size;
+          const fresh = e.gifts.filter((g) => !ids.current.has(g.id)).slice(0, Math.max(0, room));
           fresh.forEach((g) => ids.current.add(g.id));
           if (fresh.length) setGifts((gs) => [...gs, ...fresh]);
           break;
@@ -106,7 +107,7 @@ export default function Results({ query, onSearch, onHome }: { query: string; on
         return;
       }
       const c = ctx.current;
-      const next: Phase = failed && !ids.current.size ? "error" : c.round >= MAX_ROUNDS || c.empty >= 2 ? "exhausted" : "idle";
+      const next: Phase = failed && !ids.current.size ? "error" : c.round >= MAX_ROUNDS || c.empty >= 2 || ids.current.size >= MAX_GIFTS ? "exhausted" : "idle";
       setPhase(next);
       // If the reader is already near the end, go straight into the next round.
       if (next === "idle" && nearEnd.current) setTimeout(() => moreRef.current(), 0);
@@ -131,7 +132,7 @@ export default function Results({ query, onSearch, onHome }: { query: string; on
   const more = useCallback(() => {
     if (busy.current || !sourceRef.current || !readingRef.current || phase === "exhausted") return;
     const c = ctx.current;
-    run({ more: { source: sourceRef.current, reading: readingRef.current, notes: c.notes, usedQueries: c.usedQueries.slice(-300), seen: c.seen, kinds: c.kinds.slice(-900), round: Math.max(1, c.round) } });
+    run({ more: { source: sourceRef.current, reading: readingRef.current, notes: c.notes, usedQueries: c.usedQueries.slice(-300), seen: c.seen, kinds: c.kinds.slice(-900), shown: ids.current.size, round: Math.max(1, c.round) } });
   }, [run, phase]);
 
   // Infinite scroll: start the next round well before the reader reaches the end.

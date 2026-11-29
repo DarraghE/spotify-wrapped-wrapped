@@ -16,7 +16,7 @@ Buying a present for someone is hard when all you really know is their taste in 
 
 1. **Paste a link.** Playlist, album, artist or song, including `spotify.link` share links. No link? Type a few artists.
 2. **We read the music.** The playlist's cover, artists and songs appear instantly; a headline for its aesthetic follows a few seconds later.
-3. **Scroll.** Gifts stream in from about 10 seconds. Scroll down and it keeps finding more, with fresh ideas each round. Filter by budget, click any card to buy it on the shop's own site.
+3. **Scroll.** Gifts stream in from about 10 seconds. Scroll down and it keeps finding more, with fresh ideas each round, up to 70 gifts. Filter by budget, click any card to buy it on the shop's own site.
 
 That's the whole product: no accounts, no settings, no checkout.
 
@@ -112,7 +112,7 @@ Live at **https://spotify.darraghevanson.com** (Vercel Hobby, project `spotify-w
 npx vercel deploy --prod      # on Windows PowerShell: npx.cmd vercel deploy --prod
 ```
 
-**Spend limits** (per visitor, in memory, best effort): 10 new searches and 30 "more" rounds per hour, and 4 rounds per playlist. Tune with `SEARCHES_PER_HOUR`, `MORE_ROUNDS_PER_HOUR` and `MORE_ROUNDS_PER_SEARCH`.
+**Spend limits** (per visitor, in memory, best effort): 10 new searches and 30 "more" rounds per hour, and 4 rounds per playlist, with at most 70 gifts per playlist (`MAX_GIFTS` in `src/lib/types.ts`). Tune with `SEARCHES_PER_HOUR`, `MORE_ROUNDS_PER_HOUR` and `MORE_ROUNDS_PER_SEARCH`.
 
 **Model costs are capped in code:** only `gpt-6.1-terra`, `gpt-5.4-mini`, `gpt-5.4-nano` and `gpt-6-luna` can be used, reasoning never goes above "low", and each call is limited to 6,000 output tokens. Pricier models set in the environment are ignored.
 

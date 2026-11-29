@@ -5,7 +5,7 @@ import { judge, moreIdeas, quickIdeas, readMusic, type Verdict } from "./llm";
 import { guessCurrency, toCurrency } from "./money";
 import { prettyDomain, verifyShopify } from "./shopify";
 import { isShortLink, parseSpotifyLink, readSpotify, sourceFromText } from "./spotify";
-import type { Gift, MoreContext, Reading, Source, StreamEvent, Thread } from "./types";
+import { MAX_GIFTS, type Gift, type MoreContext, type Reading, type Source, type StreamEvent, type Thread } from "./types";
 import { domainOf, urlKey } from "./util";
 
 type Emit = (e: StreamEvent) => void;
@@ -94,7 +94,7 @@ function overlap(a: Set<string>, b: Set<string>) {
  * `ideas` can be several promises (a fast first set and a slower, better set)
  * so searching starts as early as possible.
  */
-async function hunt(source: Source, reading: Promise<Reading | null>, ideas: Promise<Thread[]>[], seenIn: string[], kindsIn: string[], emit: Emit, signal: AbortSignal) {
+async function hunt(source: Source, reading: Promise<Reading | null>, ideas: Promise<Thread[]>[], seenIn: string[], kindsIn: string[], budget: number, emit: Emit, signal: AbortSignal) {
   const started = Date.now();
   const seen = new Set(seenIn);
   const images = new Set<string>();
@@ -182,7 +182,7 @@ async function hunt(source: Source, reading: Promise<Reading | null>, ideas: Pro
 
   const searchIdea = async (thread: Thread) => {
     const q = thread.query.toLowerCase();
-    if (queries.has(q) || signal.aborted) return;
+    if (queries.has(q) || signal.aborted || found >= budget) return;
     queries.add(q);
     used.push(thread.query);
 
@@ -224,7 +224,7 @@ async function hunt(source: Source, reading: Promise<Reading | null>, ideas: Pro
     let kept = 0;
     let next = 0;
     const worker = async () => {
-      while (kept < PER_IDEA_KEEP && next < shortlist.length && !signal.aborted) {
+      while (kept < PER_IDEA_KEEP && next < shortlist.length && found < budget && !signal.aborted) {
         const { h, v } = shortlist[next++];
         const kind = categoryKey(v.category) || kindOf(thread.query);
         if (!claimUrl(h.url)) continue;
@@ -233,7 +233,7 @@ async function hunt(source: Source, reading: Promise<Reading | null>, ideas: Pro
           continue;
         }
         const gift = await verify(thread, h, v.why || thread.why);
-        if (gift && kept < PER_IDEA_KEEP) {
+        if (gift && kept < PER_IDEA_KEEP && found < budget) {
           kept++;
           found++;
           kinds.push(kind);
@@ -296,7 +296,7 @@ export async function startHunt(input: string, emit: Emit, signal: AbortSignal) 
   const reading = main.then((r) => r.reading).catch(() => null);
   const mainIdeas = main.then((r) => r.threads);
 
-  await hunt(source, reading, [quick, mainIdeas], [], [], emit, signal);
+  await hunt(source, reading, [quick, mainIdeas], [], [], MAX_GIFTS, emit, signal);
   const r = await reading;
   if (!r) {
     emit({ type: "reading", reading: { title: source.name, summary: "", tags: [] } });
@@ -306,5 +306,5 @@ export async function startHunt(input: string, emit: Emit, signal: AbortSignal) 
 
 export async function continueHunt(ctx: MoreContext, emit: Emit, signal: AbortSignal) {
   emit({ type: "status", text: "Thinking of more ideas" });
-  await hunt(ctx.source, Promise.resolve(ctx.reading), [moreIdeas(ctx.source, ctx.reading, ctx.notes, ctx.usedQueries, ctx.round)], ctx.seen, ctx.kinds ?? [], emit, signal);
+  await hunt(ctx.source, Promise.resolve(ctx.reading), [moreIdeas(ctx.source, ctx.reading, ctx.notes, ctx.usedQueries, ctx.round)], ctx.seen, ctx.kinds ?? [], Math.max(0, MAX_GIFTS - (ctx.shown ?? 0)), emit, signal);
 }
