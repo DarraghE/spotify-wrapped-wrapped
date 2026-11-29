@@ -4,11 +4,28 @@
 
 **An independent, unofficial project. Not affiliated with, endorsed by, or sponsored by Spotify.**
 
-Paste a Spotify playlist someone loves. The app reads the music, works out the world it lives in, and fills an endless feed with real, in-stock gifts from independent shops, each with one line on why it fits *their* music.
+Spotify Wrapped tells you what someone listens to. This tells you what to give them.
+
+Buying a present for someone is hard when all you really know is their taste in music. Paste a Spotify playlist they love and the app reads the music, works out the world it lives in (the eras, scenes, places, textures and rituals around it), and fills an endless feed with real, in-stock gifts from independent shops. Each one comes with a line on why it fits *their* music, and every link goes straight to the shop.
 
 **Live: [spotify.darraghevanson.com](https://spotify.darraghevanson.com)**
 
 ![Results for an 80s synthpop playlist: the playlist cover, the aesthetic headline "Chrome Twilight Romance", its top artists, and the first row of gifts](docs/screenshots/results.jpg)
+
+## The flow
+
+1. **Paste a link.** Playlist, album, artist or song, including `spotify.link` share links. No link? Type a few artists.
+2. **We read the music.** The playlist's cover, artists and songs appear instantly; a headline for its aesthetic follows a few seconds later.
+3. **Scroll.** Gifts stream in from about 10 seconds. Scroll down and it keeps finding more, with fresh ideas each round. Filter by budget, click any card to buy it on the shop's own site.
+
+That's the whole product: no accounts, no settings, no checkout.
+
+## What makes the gifts good
+
+- **Verified, not invented.** Every gift is a real product page that was checked just now: in stock, priced, with an image. The model never makes up products, it only scores ones we found.
+- **Specific to the music.** The model reads every song and artist on the playlist, and each gift's line names the artist, song or scene it comes from.
+- **Varied.** At most 2 gifts per idea, 1 per shop per round, 2 of any kind of object per round and 4 across the whole feed (the judge names each product's category), duplicate products across shops are merged, and an idea's second pick is held back so similar things never sit side by side.
+- **Giftable.** No music merch, records, headphones, gift cards, spare parts, wholesale lots or downloads; prices between about $8 and $260; shops pricing in major currencies only.
 
 ## Screenshots
 
@@ -39,14 +56,6 @@ Paste a Spotify playlist someone loves. The app reads the music, works out the w
   </tr>
 </table>
 
-## The flow
-
-1. **Paste a link.** Playlist, album, artist or song, including `spotify.link` share links. No link? Type a few artists.
-2. **We read the music.** The playlist's cover, artists and songs appear instantly; a headline for its aesthetic follows a few seconds later.
-3. **Scroll.** Gifts stream in from about 10 seconds. Scroll down and it keeps finding more, with fresh ideas each round. Filter by budget, click any card to buy it on the shop's own site.
-
-That's the whole product: no accounts, no settings, no checkout.
-
 ## How it works
 
 ```
@@ -75,12 +84,7 @@ POST /api/gifts {more: context}     → another round of 24 fresh ideas (statele
 | `src/components/Landing.tsx` | Full-screen landing |
 | `src/components/Results.tsx`, `GiftGrid.tsx` | Results header, infinite masonry feed, budget filter |
 
-### Keeping the feed good
-
-- **Verified, not invented.** Every gift is a real product page that was checked just now: in stock, priced, with an image. The model never makes up products, it only scores ones we found.
-- **Judged before paying.** Search results are scored first, so only promising pages are verified (about half the scraping of verify-then-judge).
-- **Varied.** At most 2 gifts per idea, 1 per shop per round, 2 of any kind of object per round and 4 across the whole feed (the judge names each product's category), duplicate products across shops are merged, and an idea's second pick is held back so similar things never sit side by side.
-- **Giftable.** No music merch, records, headphones, gift cards, spare parts, wholesale lots or downloads; prices between about $8 and $260; shops pricing in major currencies only.
+Search results are judged before anything is verified, so only promising pages get scraped (about half the scraping of verify-then-judge).
 
 ## Quick start
 
