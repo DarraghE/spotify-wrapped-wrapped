@@ -8,7 +8,7 @@ Spotify Wrapped tells you what someone listens to. This tells you what to give t
 
 Buying a present for someone is hard when all you really know is their taste in music. Paste a Spotify playlist they love and the app reads the music, works out the world it lives in (the eras, scenes, places, textures and rituals around it), and fills an endless feed with real, in-stock gifts from independent shops. Each one comes with a line on why it fits *their* music, and every link goes straight to the shop.
 
-**Live: [spotify.darraghevanson.com](https://spotify.darraghevanson.com)**
+**Live: [spotify.darraghevanson.com](https://darraghevanson.com/spotify)**
 
 ![Results for an 80s synthpop playlist: the playlist cover, the aesthetic headline "Chrome Twilight Romance", its top artists, and the first row of gifts](docs/screenshots/results.jpg)
 
